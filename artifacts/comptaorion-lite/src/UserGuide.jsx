@@ -3,7 +3,7 @@ import './guide.css';
 
 const features = [
   ['Aujourd’hui', 'Tableau de bord du jour : ventes, dépenses, comptes à recevoir, actions rapides.'],
-  ['Client', 'Clients (avec termes de paiement), factures, comptes à recevoir (relevé, soldes, encaissement), prestations, compte client, reçus et rapports.'],
+  ['Client', 'Clients (avec termes de paiement), factures, compte client (relevé, soldes dus, encaissement, relance, analyse), prestations, reçus et rapports.'],
   ['Prestations', 'Catalogue de prestations et tarifs, sous-module du module Client. Aucun stock : Lite est réservé aux services.'],
   ['Fournisseur', 'Fournisseurs (avec termes de paiement), factures fournisseurs, décaissements, relevés et saisie par photo.'],
   ['Trésorerie', 'Comptes bancaires et de caisse, mouvements (lecture seule), grand livre (consultation et saisie d’écriture équilibrée), rapprochement bancaire et états financiers.'],
