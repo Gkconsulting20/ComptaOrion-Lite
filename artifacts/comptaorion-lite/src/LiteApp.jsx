@@ -273,9 +273,16 @@ function LiteShell({ user, onLogout }) {
     ['settings', t('Réglages', 'Settings'), 'S'],
     ...(isPlatformOwner ? [['commercial', t('Espace commercial', 'Commercial space'), 'C']] : [])
   ];
+  // Refonte desktop (3 déc. 2026) : barre latérale structurée par groupes
+  // (Général / Gestion / Application) avec libellés de section.
+  const navGroups = [
+    { label: t('Général', 'General'), ids: ['today'] },
+    { label: t('Gestion', 'Management'), ids: ['client', 'fournisseur', 'tresorerie', 'expenses'] },
+    { label: t('Application', 'App'), ids: ['settings', 'commercial'] },
+  ];
   if (page === 'commercial' && isPlatformOwner) return <CommercialSpace onBack={() => setPage('today')} />;
   return <div className="lite-app">
-      <aside className="lite-sidebar"><div className="lite-brand"><img src="/logo-comptaorion.png" alt="" /><span>ComptaOrion <b>Lite</b></span></div><nav>{nav.map(([id, label, mark]) => <button key={id} data-testid={`nav-${id}`} className={page === id ? 'active' : ''} onClick={() => goTo(id)}><i>{mark}</i>{label}</button>)}</nav><div className="lite-side-foot"><div className="lite-side-user"><span className="avatar">{(user.prenom || user.nom || 'O').slice(0, 1).toUpperCase()}</span><span>{user.prenom || user.nom || 'Mon entreprise'}</span></div><button className="lite-logout" data-testid="button-logout" onClick={logout}><span aria-hidden="true">↪</span>{t('Se déconnecter', 'Log out')}</button></div></aside>
+      <aside className="lite-sidebar"><div className="lite-brand"><img src="/logo-comptaorion.png" alt="" /><span>ComptaOrion <b>Lite</b></span></div><nav>{navGroups.map(group => { const items = nav.filter(([id]) => group.ids.includes(id)); if (!items.length) return null; return <div key={group.label} className="lite-side-group"><div className="lite-side-label">{group.label}</div>{items.map(([id, label, mark]) => <button key={id} data-testid={`nav-${id}`} className={page === id ? 'active' : ''} onClick={() => goTo(id)}><i>{mark}</i>{label}</button>)}</div>; })}</nav><div className="lite-side-foot"><div className="lite-side-user"><span className="avatar">{(user.prenom || user.nom || 'O').slice(0, 1).toUpperCase()}</span><span>{user.prenom || user.nom || 'Mon entreprise'}</span></div><button className="lite-logout" data-testid="button-logout" onClick={logout}><span aria-hidden="true">↪</span>{t('Se déconnecter', 'Log out')}</button></div></aside>
        <main className="lite-main">{isDemo && <DemoBanner t={t} onReset={resetDemo} onCreateAccount={createAccountFromDemo} onQuit={logout} />}<header className="lite-topbar"><div><span className={`network-dot ${online ? 'is-online' : ''}`}></span>{online ? t('En ligne', 'Online') : t('Hors connexion', 'Offline')}</div><div className="top-actions"><Link className="lite-guide-link" href="/guide">{t('Guide', 'Guide')}</Link>{isPlatformOwner && <button className="owner-portal-link" data-testid="nav-commercial-mobile" onClick={() => setPage('commercial')}>{t('Espace commercial', 'Commercial space')}</button>}{pending > 0 && <button className="sync-pill" onClick={syncQueue}>{pending} {t('à synchroniser', 'pending')}</button>}<button className="mobile-menu" onClick={() => setPage('today')}>ComptaOrion <b>Lite</b></button><button className="mobile-logout" data-testid="button-logout-mobile" onClick={logout}>{t('Déconnexion', 'Log out')}</button></div></header><div className="lite-content"><div className="lite-page">{page === 'today' && <Today data={visibleData} settings={settings} t={t} setPage={goTo} />}
         {page === 'client' && <ClientModule key={`client:${pageTab || ''}`} initialTab={pageTab} data={visibleData} rawData={data} settings={settings} t={t} write={write} reload={load} notify={setToast} />}
       {page === 'fournisseur' && <FournisseurModule key={`fournisseur:${pageTab || ''}`} initialTab={pageTab} data={visibleData} settings={settings} t={t} write={write} reload={load} notify={setToast} goTo={goTo} />}
@@ -295,7 +302,7 @@ function Today({ data, settings, t, setPage }) {
     <PageHead eyebrow={new Date().toLocaleDateString(settings.language === 'fr' ? 'fr-FR' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} title={t('Bonjour, voici votre journée.', 'Good morning, here is your day.')}><p className="muted">{t('Les chiffres essentiels, sans détour.', 'The essentials, without the noise.')}</p></PageHead>
     <section className="hero-metric"><span>{t('Solde de caisse du jour', 'Today’s cash balance')}</span><strong>{money(totalReceived - totalExpenses, settings.currency)}</strong><small>{t('Encaissements moins dépenses du jour', 'Today’s payments received minus expenses')}</small></section>
     <div className="metric-grid"><Metric label={t('Ventes du jour', 'Today’s sales')} value={money(totalSales, settings.currency)} tone="coral" /><Metric label={t('Dépenses', 'Expenses')} value={money(totalExpenses, settings.currency)} tone="sand" /><Metric label={t('À recevoir', 'Receivable')} value={money(debts, settings.currency)} tone="ink" /><Metric label={t('Prestations', 'Services')} value={data.products.length} tone="mint" /></div>
-    <section className="quick-actions">
+    <div className="dashboard-lower"><section className="quick-actions">
       <div className="section-title"><h2>{t('Gagner du temps', 'Save time')}</h2><span>{t('Actions rapides', 'Quick actions')}</span></div>
       <div className="action-grid">
         <button onClick={() => setPage('client', 'factures')}><b>+</b><span>{t('Nouvelle facture', 'New invoice')}</span></button>
@@ -304,7 +311,7 @@ function Today({ data, settings, t, setPage }) {
         <button className="photo-entry-action" onClick={() => setPage('fournisseur', 'saisie-photo')} data-testid="button-photo-entry"><b>▧</b><span>{t('Saisir une facture par photo', 'Enter an invoice from a photo')}</span></button>
       </div>
     </section>
-    <section className="activity"><div className="section-title"><h2>{t('Dernière activité', 'Recent activity')}</h2><button onClick={() => setPage('client', 'rapports')}>{t('Voir tout', 'View all')}</button></div>{[...sales, ...expenses].slice(0, 5).map((x, i) => <div className="activity-row" key={x.id || i}><span className={`activity-mark ${x.montant ? 'out' : 'in'}`}>{x.montant ? '−' : '+'}</span><div><strong>{x.montant ? x.description : x.client?.nom || t('Vente comptant', 'Cash sale')}</strong><small>{dateOf(x.dateDepense || x.dateFacture)}</small></div><b>{money(x.montant || x.totalTTC, settings.currency)}</b></div>)}{sales.length + expenses.length === 0 && <Empty text={t('Votre journée commence ici.', 'Your day starts here.')} />}</section>
+    <section className="activity"><div className="section-title"><h2>{t('Dernière activité', 'Recent activity')}</h2><button onClick={() => setPage('client', 'rapports')}>{t('Voir tout', 'View all')}</button></div>{[...sales, ...expenses].slice(0, 5).map((x, i) => <div className="activity-row" key={x.id || i}><span className={`activity-mark ${x.montant ? 'out' : 'in'}`}>{x.montant ? '−' : '+'}</span><div><strong>{x.montant ? x.description : x.client?.nom || t('Vente comptant', 'Cash sale')}</strong><small>{dateOf(x.dateDepense || x.dateFacture)}</small></div><b>{money(x.montant || x.totalTTC, settings.currency)}</b></div>)}{sales.length + expenses.length === 0 && <Empty text={t('Votre journée commence ici.', 'Your day starts here.')} />}</section></div>
   </>;
 }
 function Metric({ label, value, tone }) { return <div className={`metric-card ${tone}`}><span>{label}</span><strong>{value}</strong></div>; }
@@ -447,9 +454,13 @@ function EmployeesSection({ t }) {
 }
 function Prestations({ data, settings, t, write, reload }) { const [open, setOpen] = useState(false), [form, setForm] = useState({ nom: '', reference: '', prixVente: '' }); const create = async e => { e.preventDefault(); const result = await write('/produits', { nom: form.nom, reference: form.reference || undefined, prixVente: Number(form.prixVente) }); if (result?.failed) return; setOpen(false); setForm({ nom: '', reference: '', prixVente: '' }); reload(); }; const remove = async (id) => { try { await api.delete(`/produits/${id}`); reload(); } catch (err) { setOpen(false); } }; return <><PageHead eyebrow={t('Catalogue', 'Catalog')} title={t('Prestations', 'Services')} action={<button className="primary" onClick={() => setOpen(true)}>+ {t('Nouvelle prestation', 'New service')}</button>}><p className="muted">{t('Vos prestations facturables, avec leur tarif. Aucun stock : Lite est réservé aux services.', 'Your billable services, with their rates. No inventory: Lite is for services only.')}</p></PageHead><section className="list-card">{data.products.map(p => { return <div className="stock-row" key={p.id}><div><strong>{p.nom}</strong><small>{p.reference || t('Sans référence', 'No reference')} · {money(p.prixVente, settings.currency)}</small></div><button className="outline" onClick={() => remove(p.id)}>{t('Supprimer', 'Delete')}</button></div>; })}{!data.products.length && <Empty text={t('Ajoutez votre première prestation.', 'Add your first service.')} />}</section>{open && <Modal title={t('Nouvelle prestation', 'New service')} onClose={() => setOpen(false)}><form className="lite-form" onSubmit={create}><label>{t('Nom', 'Name')}<input autoFocus required value={form.nom} onChange={e => setForm({ ...form, nom: e.target.value })} /></label><label>{t('Référence (facultatif)', 'Reference (optional)')}<input value={form.reference} onChange={e => setForm({ ...form, reference: e.target.value })} /></label><label>{t('Tarif', 'Rate')}<input type="number" min="0" value={form.prixVente} onChange={e => setForm({ ...form, prixVente: e.target.value })} /></label><button className="primary wide">{t('Créer la prestation', 'Create service')}</button></form></Modal>}</>; }
 
-// Barre d'onglets d'un module (restructuration Lite, 3 déc. 2026, Cap).
+// Barre d'onglets d'un module (restructuration Lite, 3 déc. 2026, Cap ;
+// refonte desktop 3 déc. 2026 : icône + compteur). Chaque onglet est
+// [id, libellé, icône, compteur] — le compteur ne s'affiche que s'il est
+// supérieur à 0 et vient des données déjà chargées par le module
+// (aucun nouvel appel API).
 function Tabs({ tabs, active, onChange }) {
-  return <div className="module-tabs" role="tablist">{tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={active === id} className={active === id ? 'active' : ''} onClick={() => onChange(id)}>{label}</button>)}</div>;
+  return <div className="module-tabs" role="tablist">{tabs.map(([id, label, icon, count]) => <button key={id} role="tab" aria-selected={active === id} className={active === id ? 'active' : ''} onClick={() => onChange(id)}>{icon ? <i className="tab-icon" aria-hidden="true">{icon}</i> : null}<span>{label}</span>{Number(count) > 0 ? <span className="tab-count">{count}</span> : null}</button>)}</div>;
 }
 
 // Module Client (restructuration Lite, 3 déc. 2026 ; fusion « Compte client »
@@ -460,13 +471,21 @@ function Tabs({ tabs, active, onChange }) {
 // jamais « dette » côté client ; « Encaisser » est une action, pas un onglet.
 function ClientModule({ initialTab, data, rawData, settings, t, write, reload, notify }) {
   const [tab, setTab] = useState(initialTab === 'comptes-a-recevoir' ? 'compte-client' : (initialTab || 'clients'));
+  // Compteurs des onglets (données déjà chargées, aucun nouvel appel) :
+  // clients avec un solde à recevoir, reçus du jour.
+  const impayes = useMemo(() => {
+    const ids = new Set();
+    (rawData.invoices || []).forEach(i => { const id = i.clientId || i.client?.id; if (id && Number(i.soldeRestant || 0) > 0) ids.add(id); });
+    return ids.size;
+  }, [rawData.invoices]);
+  const recusDuJour = useMemo(() => (data.invoices || []).filter(i => dateOf(i.dateFacture) === today()).length, [data.invoices]);
   const tabs = [
-    ['clients', t('Clients', 'Customers')],
-    ['factures', t('Factures', 'Invoices')],
-    ['compte-client', t('Compte client', 'Customer account')],
-    ['prestations', t('Prestations', 'Services')],
-    ['recus', t('Reçus', 'Receipts')],
-    ['rapports', t('Rapports', 'Reports')]
+    ['clients', t('Clients', 'Customers'), '◍', (rawData.clients || []).length],
+    ['factures', t('Factures', 'Invoices'), '▤', (rawData.invoices || []).length],
+    ['compte-client', t('Compte client', 'Customer account'), '◎', impayes],
+    ['prestations', t('Prestations', 'Services'), '✦', (rawData.products || []).length],
+    ['recus', t('Reçus', 'Receipts'), '⎙', recusDuJour],
+    ['rapports', t('Rapports', 'Reports'), '▦', null]
   ];
   return <><PageHead eyebrow={t('Clients & ventes', 'Customers & sales')} title={t('Client', 'Customer')}><p className="muted">{t('Vos clients, leurs factures et ce qu’ils vous doivent.', 'Your customers, their invoices and what they owe you.')}</p></PageHead><Tabs tabs={tabs} active={tab} onChange={setTab} />
     {tab === 'clients' && <ClientsList data={rawData} settings={settings} t={t} write={write} reload={reload} />}
@@ -522,12 +541,13 @@ function FournisseurModule({ initialTab, data, settings, t, write, reload, notif
     setFactures(r.data || r || []);
   }, []);
   useEffect(() => { loadFournisseurs(); loadFactures(); }, [loadFournisseurs, loadFactures]);
+  const aPayer = useMemo(() => factures.filter(({ facture: f }) => f.statut === 'validee' && Number(f.soldeRestant || 0) > 0).length, [factures]);
   const tabs = [
-    ['fournisseurs', t('Fournisseurs', 'Suppliers')],
-    ['factures', t('Factures', 'Invoices')],
-    ['decaissements', t('Décaissements', 'Payments')],
-    ['releves', t('Relevés', 'Statements')],
-    ['saisie-photo', t('Saisie par photo', 'Photo entry')]
+    ['fournisseurs', t('Fournisseurs', 'Suppliers'), '▣', fournisseurs.length],
+    ['factures', t('Factures', 'Invoices'), '▤', factures.length],
+    ['decaissements', t('Décaissements', 'Payments'), '↧', aPayer],
+    ['releves', t('Relevés', 'Statements'), '▦', null],
+    ['saisie-photo', t('Saisie par photo', 'Photo entry'), '▧', null]
   ];
   const payerFacture = (f) => { setSelectedFacture(f); setTab('decaissements'); };
   return <><PageHead eyebrow={t('Achats & fournisseurs', 'Purchases & suppliers')} title={t('Fournisseur', 'Supplier')}><p className="muted">{t('Vos fournisseurs, leurs factures et vos paiements.', 'Your suppliers, their invoices and your payments.')}</p></PageHead><Tabs tabs={tabs} active={tab} onChange={setTab} />
@@ -630,11 +650,11 @@ function RelevesFournisseur({ fournisseurs, settings, t, notify }) {
 function TresorerieModule({ initialTab, data, settings, t, write, reload, notify }) {
   const [tab, setTab] = useState(initialTab || 'comptes');
   const tabs = [
-    ['comptes', t('Comptes', 'Accounts')],
-    ['mouvements', t('Mouvements', 'Movements')],
-    ['grand-livre', t('Grand livre', 'General ledger')],
-    ['rapprochement', t('Rapprochement bancaire', 'Bank reconciliation')],
-    ['etats-financiers', t('États financiers', 'Financial statements')]
+    ['comptes', t('Comptes', 'Accounts'), '▣', null],
+    ['mouvements', t('Mouvements', 'Movements'), '⇄', null],
+    ['grand-livre', t('Grand livre', 'General ledger'), '▤', null],
+    ['rapprochement', t('Rapprochement bancaire', 'Bank reconciliation'), '✓', null],
+    ['etats-financiers', t('États financiers', 'Financial statements'), '▦', null]
   ];
   return <><PageHead eyebrow={t('Banque & caisse', 'Bank & cash')} title={t('Trésorerie', 'Treasury')}><p className="muted">{t('Vos comptes, vos mouvements et votre grand livre.', 'Your accounts, your movements and your general ledger.')}</p></PageHead><Tabs tabs={tabs} active={tab} onChange={setTab} />
     {tab === 'comptes' && <ComptesTresorerie settings={settings} t={t} notify={notify} />}

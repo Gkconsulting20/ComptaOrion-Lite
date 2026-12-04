@@ -1,12 +1,19 @@
+/* Refonte desktop (3 déc. 2026) : corail et texte atténué assombris pour
+   passer au-dessus de 4,5:1 sur fond crème ET sur carte — corail #b8442a
+   (4,84 crème / 5,30 carte / blanc dessus 5,39), atténué #5b6a67
+   (5,09 crème / 5,58 carte). Le corail clair reste pour les usages sur
+   fond sombre (marque de la barre latérale). */
 :root {
   --lite-ink: #172326;
   --lite-paper: #f8f2e8;
   --lite-card: #fffdf8;
-  --lite-coral: #e66b52;
+  --lite-coral: #b8442a;
+  --lite-coral-bright: #e66b52;
   --lite-mint: #b8d8c3;
   --lite-sand: #e8c995;
   --lite-line: #e5ddd0;
-  --lite-muted: #73807e;
+  --lite-muted: #5b6a67;
+  --lite-metric-label: #46524e;
 }
 
 .lite-app {
@@ -28,9 +35,9 @@
   inset: 0 auto 0 0;
   z-index: 4;
   display: flex;
-  width: 250px;
+  width: 272px;
   flex-direction: column;
-  padding: 28px 18px;
+  padding: 28px 16px;
   color: var(--lite-paper);
   background: var(--lite-ink);
 }
@@ -38,18 +45,30 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 8px 44px;
-  font-size: 16px;
+  margin: 0 8px 36px;
+  font-size: 17px;
   font-weight: 600;
 }
 .lite-brand img {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   object-fit: contain;
 }
-.lite-brand b,
+.lite-brand b {
+  color: var(--lite-coral-bright);
+}
 .mobile-menu b {
   color: var(--lite-coral);
+}
+.lite-side-label {
+  margin: 20px 10px 8px;
+  color: #8fa39e;
+  font: 600 11px 'DM Sans', sans-serif;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+.lite-side-group:first-child .lite-side-label {
+  margin-top: 2px;
 }
 .lite-sidebar nav {
   display: grid;
@@ -62,11 +81,11 @@
   gap: 12px;
   border: 0;
   border-radius: 10px;
-  padding: 13px 12px;
+  padding: 14px 14px;
   color: #b9c3c0;
   background: transparent;
   text-align: left;
-  font: 500 14px 'DM Sans', sans-serif;
+  font: 500 15px 'DM Sans', sans-serif;
   cursor: pointer;
   transition: background-color 160ms ease, color 160ms ease;
 }
@@ -76,14 +95,16 @@
   background: #263738;
 }
 .lite-sidebar nav button.active {
-  color: #fffdf8;
-  background: #2b3d3d;
+  color: #fff;
+  background: #3a4f52;
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--lite-coral);
 }
 .lite-sidebar nav i,
 .lite-bottom-nav i {
-  width: 22px;
+  width: 26px;
   font-style: normal;
-  font-size: 20px;
+  font-size: 22px;
 }
 .lite-side-foot {
   display: grid;
@@ -147,7 +168,7 @@
 .lite-main {
   flex: 1;
   min-width: 0;
-  margin-left: 250px;
+  margin-left: 272px;
 }
 .lite-topbar {
   position: sticky;
@@ -203,7 +224,7 @@
   display: none;
 }
 .lite-content {
-  max-width: 1100px;
+  max-width: 1360px;
   margin: auto;
   padding: clamp(28px, 6vw, 64px) clamp(18px, 5vw, 64px) 80px;
 }
@@ -250,7 +271,7 @@
   background: var(--lite-coral);
 }
 .primary:hover {
-  background: #d85f47;
+  background: #a8341e;
 }
 .outline {
   border: 1px solid var(--lite-line);
@@ -265,10 +286,9 @@
   width: 100%;
 }
 .hero-metric {
-  max-width: 650px;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
   border-radius: 18px;
-  padding: 25px 28px;
+  padding: 30px 32px;
   color: var(--lite-paper);
   background: var(--lite-ink);
 }
@@ -292,18 +312,19 @@
 }
 .metric-card {
   display: flex;
-  min-height: 102px;
+  min-height: 118px;
   flex-direction: column;
   justify-content: space-between;
+  border: 1px solid rgb(23 35 38 / 6%);
   border-radius: 14px;
   padding: 17px;
 }
 .metric-card span {
-  color: #5c6865;
+  color: var(--lite-metric-label);
   font-size: 12px;
 }
 .metric-card strong {
-  font: 700 23px 'Space Grotesk', sans-serif;
+  font: 700 26px 'Space Grotesk', sans-serif;
 }
 .coral { background: #f3c1b5; }
 .sand { background: var(--lite-sand); }
@@ -369,6 +390,33 @@
 .activity,
 .quick-actions {
   margin-bottom: 35px;
+}
+/* Tableau de bord desktop (refonte 3 déc. 2026) : actions rapides et
+   activité côte à côte sur grand écran, empilées en dessous. */
+.dashboard-lower {
+  display: grid;
+  gap: 24px;
+}
+.dashboard-lower .activity,
+.dashboard-lower .quick-actions {
+  margin-bottom: 0;
+}
+@media (min-width: 1101px) {
+  .dashboard-lower {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: start;
+  }
+  .dashboard-lower .action-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .dashboard-lower .action-grid button {
+    padding: 20px;
+  }
+  .dashboard-lower .action-grid b {
+    width: 36px;
+    height: 36px;
+    font-size: 22px;
+  }
 }
 .test-report-overview {
   display: grid;
@@ -572,7 +620,7 @@
   text-transform: uppercase;
 }
 .status.payee {
-  color: #548566;
+  color: #48705a;
 }
 .debt-amount {
   color: var(--lite-coral);
@@ -581,7 +629,7 @@
 }
 .text-button {
   border: 0;
-  color: #25827c;
+  color: #1f6f68;
   background: none;
   font-size: 11px;
   font-weight: 700;
@@ -609,7 +657,7 @@
 .report-hero span,
 .report-hero small {
   display: block;
-  color: #ffe5de;
+  color: #fff;
   font-size: 12px;
 }
 .report-hero strong {
@@ -1005,7 +1053,7 @@
 .auth-form input:focus {
   border-color: var(--lite-coral);
   outline: 0;
-  box-shadow: 0 0 0 3px rgb(230 107 82 / 12%);
+  box-shadow: 0 0 0 3px rgb(184 68 42 / 12%);
 }
 .auth-submit {
   display: flex;
@@ -1023,7 +1071,7 @@
 }
 .auth-submit:hover:not(:disabled) {
   transform: translateY(-1px);
-  background: #d85f47;
+  background: #a8341e;
 }
 .auth-submit:disabled {
   cursor: wait;
@@ -1415,7 +1463,11 @@
   font-size: 12px;
 }
 
-/* Onglets des modules — restructuration Lite (3 déc. 2026) */
+/* Onglets des modules — restructuration Lite (3 déc. 2026) ;
+   refonte desktop (3 déc. 2026) : sur ordinateur, barre d'onglets
+   horizontale riche (icône + libellé + compteur), onglet actif
+   clairement marqué ; sur téléphone, les pastilles d'origine sont
+   conservées telles quelles. */
 .module-tabs {
   display: flex;
   gap: 8px;
@@ -1436,4 +1488,65 @@
   background: var(--lite-ink, #1f2a2e);
   color: #fff;
   border-color: var(--lite-ink, #1f2a2e);
+}
+.module-tabs .tab-icon {
+  display: inline-grid;
+  width: 20px;
+  place-items: center;
+  font-style: normal;
+  font-size: 16px;
+}
+.module-tabs .tab-count {
+  display: inline-grid;
+  min-width: 22px;
+  place-items: center;
+  border-radius: 999px;
+  padding: 2px 6px;
+  background: #e8ddc9;
+  color: var(--lite-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.module-tabs button.active .tab-count {
+  background: #fff;
+  color: var(--lite-coral);
+}
+@media (min-width: 761px) {
+  .module-tabs {
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--lite-line);
+    margin: 4px 0 24px;
+    scrollbar-width: none;
+  }
+  .module-tabs::-webkit-scrollbar { display: none; }
+  .module-tabs button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 10px 10px 0 0;
+    padding: 12px 16px;
+    background: transparent;
+    color: var(--lite-muted);
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .module-tabs button:hover {
+    color: var(--lite-ink);
+    background: rgb(23 35 38 / 4%);
+  }
+  .module-tabs button.active {
+    border-bottom-color: var(--lite-coral);
+    color: var(--lite-ink);
+    background: var(--lite-card);
+  }
+  .module-tabs button.active .tab-count {
+    background: var(--lite-coral);
+    color: #fff;
+  }
 }

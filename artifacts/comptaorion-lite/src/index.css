@@ -42,17 +42,17 @@
   --foreground: 188 20% 14%;
   --border: 38 24% 84%;
   --input: 38 24% 84%;
-  --ring: 10 72% 61%;
+  --ring: 11 63% 44%;
   --card: 42 100% 99%;
   --card-foreground: 188 20% 14%;
   --popover: 42 100% 99%;
   --popover-foreground: 188 20% 14%;
-  --primary: 10 72% 61%;
+  --primary: 11 63% 44%;
   --primary-foreground: 40 43% 98%;
   --secondary: 150 28% 79%;
   --secondary-foreground: 188 20% 14%;
   --muted: 40 29% 89%;
-  --muted-foreground: 168 7% 47%;
+  --muted-foreground: 168 8% 39%;
   --accent: 38 62% 75%;
   --accent-foreground: 188 20% 14%;
   --destructive: 2 65% 52%;
@@ -117,7 +117,7 @@
   button:focus-visible,
   input:focus-visible,
   select:focus-visible {
-    outline: 3px solid rgba(230, 107, 82, 0.36);
+    outline: 3px solid rgba(184, 68, 42, 0.36);
     outline-offset: 2px;
   }
 }
