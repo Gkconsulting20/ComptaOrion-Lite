@@ -7,12 +7,13 @@ import {
   fournisseurs,
   commandesAchat,
   commandesAchatItems,
-  transactionsTresorerie,
   comptesBancaires,
-  entreprises
+  entreprises,
+  ecritures
 } from '../schema.js';
 import { eq, and, sql, desc } from 'drizzle-orm';
 import { createEcritureFactureAchat, createEcriturePaiementFournisseur } from '../services/comptabiliteService.js';
+import { enregistrerDecaissementTresorerie } from '../services/tresorerieService.js';
 import { tauxTvaEntreprise, calculerTva } from '../utils/tva.js';
 
 const router = express.Router();
@@ -342,6 +343,52 @@ router.put('/factures/:id/valider', async (req, res) => {
     // crée plus de mouvements de stock et ne touche plus aux quantités
     // des prestations. Les lignes de la facture restent consultables
     // via GET /api/achats/factures/:id.
+    //
+    // Écriture d'achat (charges + TVA déductible / 401) : sans elle, le
+    // résultat était surévalué et le bilan faux (le 401 ne contenait
+    // que les débits de paiement). Gardée : une facture créée par
+    // rapprochement a déjà son écriture (créée à la création, liée par
+    // numeroPiece = n° de facture) — on ne la recrée pas.
+    const [ecritureExistante] = await db
+      .select({ id: ecritures.id })
+      .from(ecritures)
+      .where(
+        and(
+          eq(ecritures.entrepriseId, req.entrepriseId),
+          eq(ecritures.numeroPiece, updated.numeroFacture)
+        )
+      )
+      .limit(1);
+
+    if (!ecritureExistante) {
+      try {
+        const [fournisseurData] = await db
+          .select()
+          .from(fournisseurs)
+          .where(eq(fournisseurs.id, facture.fournisseurId))
+          .limit(1);
+        const fournisseurInfo = fournisseurData || {};
+        await createEcritureFactureAchat({
+          entrepriseId: req.entrepriseId,
+          numeroFacture: updated.numeroFacture,
+          dateFacture: updated.dateFacture,
+          fournisseurNom: fournisseurInfo.raisonSociale || fournisseurInfo.nom || 'Fournisseur',
+          fournisseurCompteId: fournisseurInfo.compteComptableId || null,
+          totalHT: parseFloat(updated.totalHT),
+          totalTVA: parseFloat(updated.totalTVA),
+          totalTTC: parseFloat(updated.totalTTC),
+          montantPending: 0,
+          ecartPrix: 0,
+          // Lite = services uniquement, sans mapping compte de charge
+          // par fournisseur : 62 « Autres services extérieurs »
+          // (même convention que les dépenses Lite).
+          compteAchatsNumero: '62',
+        });
+      } catch (comptaError) {
+        console.warn('Avertissement: Écriture comptable facture achat non générée:', comptaError.message);
+      }
+    }
+
     const factureItems = await db
       .select()
       .from(factureAchatItems)
@@ -419,6 +466,28 @@ router.post('/factures/:id/paiement', async (req, res) => {
       });
     }
 
+    // Le compte bancaire désigné doit exister : sinon le décaissement
+    // échouerait après l'enregistrement du paiement.
+    if (compteBancaireId) {
+      const [compte] = await db
+        .select()
+        .from(comptesBancaires)
+        .where(
+          and(
+            eq(comptesBancaires.id, parseInt(compteBancaireId)),
+            eq(comptesBancaires.entrepriseId, req.entrepriseId),
+            eq(comptesBancaires.actif, true)
+          )
+        )
+        .limit(1);
+      if (!compte) {
+        return res.status(400).json({
+          success: false,
+          message: 'Compte bancaire introuvable'
+        });
+      }
+    }
+
     // Enregistrer le paiement
     const [paiement] = await db
       .insert(paiementsFournisseurs)
@@ -470,47 +539,46 @@ router.post('/factures/:id/paiement', async (req, res) => {
         )
       );
 
-    // Impact sur la trésorerie si un compte bancaire est spécifié
-    if (compteBancaireId) {
-      // Créer la transaction de trésorerie (décaissement)
-      await db.insert(transactionsTresorerie).values({
+    // Impact sur la trésorerie : passage par le service canonique
+    // (comme les encaissements clients et le seed démo). La pièce est
+    // UNIQUE par paiement (PAI-F-<id>) : la déduplication du service
+    // protège contre les rejeux sans jamais manger le 2e acompte d'une
+    // même facture — l'ancien code écrivait directement avec
+    // numeroPiece = n° de facture. Espèces sans compte désigné →
+    // compte « Caisse » automatique ; chèque → aucun mouvement (la
+    // sortie n'est comptée qu'au débit) ; virement/mobile/carte sans
+    // compte → rien (aucun compte inventé).
+    const referencePaiement = reference || `PAI-F-${paiement.id}`;
+    const [fournisseurData] = await db
+      .select()
+      .from(fournisseurs)
+      .where(eq(fournisseurs.id, factureData.fournisseurId))
+      .limit(1);
+    const fournisseurInfo = fournisseurData || {};
+    try {
+      await enregistrerDecaissementTresorerie({
         entrepriseId: req.entrepriseId,
-        compteBancaireId: parseInt(compteBancaireId),
-        type: 'decaissement',
-        montant: montantPaiement.toFixed(2),
+        montant: montantPaiement,
         dateTransaction: datePaiement || new Date().toISOString().split('T')[0],
-        categorie: 'Achat',
-        description: `Paiement facture ${factureData.numeroFacture}`,
-        tiersNom: null,
-        numeroPiece: factureData.numeroFacture,
+        reference: referencePaiement,
+        numeroPiece: `PAI-F-${paiement.id}`,
         modePaiement: modePaiement || null,
+        compteBancaireId: compteBancaireId ? parseInt(compteBancaireId) : null,
+        description: `Paiement facture ${factureData.numeroFacture}`,
+        categorie: 'Achat',
+        tiersNom: fournisseurInfo.raisonSociale || fournisseurInfo.nom || null,
         userId: req.user.id,
       });
-
-      // Mettre à jour le solde du compte bancaire
-      await db
-        .update(comptesBancaires)
-        .set({
-          soldeActuel: sql`${comptesBancaires.soldeActuel} - ${montantPaiement}`,
-          updatedAt: new Date()
-        })
-        .where(
-          and(
-            eq(comptesBancaires.id, parseInt(compteBancaireId)),
-            eq(comptesBancaires.entrepriseId, req.entrepriseId)
-          )
-        );
+    } catch (tresorerieError) {
+      console.warn('Avertissement: Mouvement de trésorerie paiement fournisseur non généré:', tresorerieError.message);
     }
 
     // Impact automatique sur COMPTABILITÉ
     // Débit: Fournisseur (401) - Crédit: Banque/Caisse
     try {
-      const fournisseurData = await db.select().from(fournisseurs).where(eq(fournisseurs.id, factureData.fournisseurId)).limit(1);
-      const fournisseurInfo = fournisseurData[0] || {};
-      
       await createEcriturePaiementFournisseur({
         entrepriseId: req.entrepriseId,
-        reference: reference || `PAI-F-${paiement.id}`,
+        reference: referencePaiement,
         datePaiement: datePaiement || new Date().toISOString().split('T')[0],
         fournisseurNom: fournisseurInfo.raisonSociale || fournisseurInfo.nom || 'Fournisseur',
         fournisseurCompteId: fournisseurInfo.compteComptableId,
@@ -805,7 +873,11 @@ router.post('/factures-avec-rapprochement', async (req, res) => {
     const ecartPrix = totalHT - totalPending;
 
     try {
-      const ecriture = await createEcritureFactureAchat({
+      // L'écriture est liée à la facture par son numeroPiece (= n° de
+      // facture) : factures_achat n'a PAS de colonne
+      // ecriture_comptable_id — l'UPDATE historique visait une colonne
+      // absente et échouait silencieusement (avertissement journalisé).
+      await createEcritureFactureAchat({
         entrepriseId: req.entrepriseId,
         numeroFacture: numeroFacture,
         dateFacture: dateFacture || new Date().toISOString().split('T')[0],
@@ -817,12 +889,6 @@ router.post('/factures-avec-rapprochement', async (req, res) => {
         montantPending: totalPending,
         ecartPrix
       });
-
-      if (ecriture) {
-        await db.execute(sql`
-          UPDATE factures_achat SET ecriture_comptable_id = ${ecriture.id} WHERE id = ${newFacture.id}
-        `);
-      }
     } catch (comptaError) {
       console.warn('Avertissement: Écriture comptable non générée:', comptaError.message);
     }

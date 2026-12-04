@@ -1,9 +1,10 @@
 import express from 'express';
 import { db } from '../db.js';
-import { parametresFiscaux, declarationsFiscales, factures, comptesComptables } from '../schema.js';
+import { parametresFiscaux, declarationsFiscales, factures, comptesComptables, comptesBancaires } from '../schema.js';
 import { eq, and, sql, gte, lte } from 'drizzle-orm';
 import crypto from 'crypto';
 import { createEcriturePaiementImpot } from '../services/comptabiliteService.js';
+import { enregistrerDecaissementTresorerie } from '../services/tresorerieService.js';
 
 const router = express.Router();
 
@@ -377,7 +378,7 @@ router.post('/declarations/tva', async (req, res) => {
 router.post('/declarations/:id/payer', async (req, res) => {
   try {
     const { id } = req.params;
-    const { datePaiement, modePaiement = 'virement', reference } = req.body;
+    const { datePaiement, modePaiement = 'virement', reference, compteBancaireId } = req.body;
 
     const [declaration] = await db
       .select()
@@ -400,6 +401,28 @@ router.post('/declarations/:id/payer', async (req, res) => {
         success: false,
         message: 'Cette déclaration est déjà payée'
       });
+    }
+
+    // Le compte bancaire désigné doit exister : sinon le décaissement
+    // échouerait après l'enregistrement du paiement.
+    if (compteBancaireId) {
+      const [compte] = await db
+        .select()
+        .from(comptesBancaires)
+        .where(
+          and(
+            eq(comptesBancaires.id, parseInt(compteBancaireId)),
+            eq(comptesBancaires.entrepriseId, req.entrepriseId),
+            eq(comptesBancaires.actif, true)
+          )
+        )
+        .limit(1);
+      if (!compte) {
+        return res.status(400).json({
+          success: false,
+          message: 'Compte bancaire introuvable'
+        });
+      }
     }
 
     // Mettre à jour le statut de la déclaration
@@ -427,6 +450,29 @@ router.post('/declarations/:id/payer', async (req, res) => {
       console.log(`Écriture comptable créée pour paiement impôt ${declaration.type} - ${declaration.periode}`);
     } catch (comptaError) {
       console.error('Erreur création écriture comptable impôt:', comptaError.message);
+    }
+
+    // Mouvement de trésorerie (miroir du seed démo) : le paiement sort
+    // de la banque/caisse et doit apparaître en Trésorerie — la route
+    // n'en écrivait aucun. La pièce est la référence de paiement
+    // (unique) ; espèces sans compte → compte « Caisse » automatique ;
+    // virement sans compte désigné → rien (aucun compte inventé).
+    try {
+      await enregistrerDecaissementTresorerie({
+        entrepriseId: req.entrepriseId,
+        montant: parseFloat(declaration.montant),
+        dateTransaction: new Date(datePaiement || new Date()).toISOString().slice(0, 10),
+        reference: updated.referencePaiement,
+        numeroPiece: updated.referencePaiement,
+        modePaiement,
+        compteBancaireId: compteBancaireId ? parseInt(compteBancaireId) : null,
+        description: `Paiement ${declaration.type.toUpperCase()} ${declaration.periode}`,
+        categorie: 'Impôts et taxes',
+        tiersNom: declaration.type === 'tva' ? 'Direction Générale des Impôts' : null,
+        userId: req.user.id,
+      });
+    } catch (tresorerieError) {
+      console.warn('Avertissement: Mouvement de trésorerie paiement impôt non généré:', tresorerieError.message);
     }
 
     res.json({
