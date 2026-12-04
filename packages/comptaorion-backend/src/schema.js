@@ -65,15 +65,14 @@ export const entreprises = pgTable('entreprises', {
   updatedAt: timestamp('updated_at').defaultNow(),
 });
 
-// Pool de démonstrations instantanées (3 déc. 2026, décision de Cap) :
-// entreprises démo pré-créées (exercice 2025 complet + clôture) en
-// attente d'attribution. Une ligne par entreprise démo en stock ;
-// `disponible` tant qu'aucun visiteur ne l'a reçue, `attribuee`
-// ensuite. La démo attribuée reste une démo jetable ordinaire (purge
-// à 7 jours, comme toute démo) ; la ligne du pool est supprimée avec
-// l'entreprise (DELETE_BY_ENTREPRISE_ID, services/trialLifecycle.js).
-// Une démo disponible n'est JAMAIS purgée (findPurgeCandidates
-// l'exclut) : c'est du stock, pas une démo utilisée.
+// Table demo_pool — INERTE depuis la démo fixe (4 déc. 2026).
+// Le pool de démos instantanées (3 déc. 2026) a été retiré : plus
+// aucun code ne lit ni n'écrit cette table (services/demoPool.js et
+// scripts/refill-demo-pool.js supprimés). La table physique reste en
+// base (lignes des anciennes démos de stock, purgées avec elles) et
+// sa définition est conservée pour ne pas casser drizzle ; elle peut
+// être supprimée plus tard par le parent (`DROP TABLE demo_pool;`)
+// une fois les anciennes démos purgées.
 // Migration (base live, au déploiement) :
 //   CREATE TABLE demo_pool (id SERIAL PRIMARY KEY,
 //     entreprise_id INTEGER NOT NULL REFERENCES entreprises(id),

@@ -34,6 +34,14 @@
 // - 2 écritures OD manuelles (provision 20 000 ; frais bancaires 8 500) ;
 // - CLÔTURE 2025 : résultat attendu +1 412 500 FCFA.
 // - Ventes HT 3 740 000 ; achats HT 2 059 000.
+// - Opérations du JOUR (datées de `now`, régénérées à chaque reset) :
+//   2 factures clients payées (mobile_money + espèces), 1 note de
+//   frais remboursée, 1 facture fournisseur impayée — pour que le
+//   tableau de bord, l'onglet Reçus et le rapport du jour ne soient
+//   pas vides. Totaux avec le jour : 38 factures de vente
+//   (TTC 4 548 900), 45 factures d'achat (TTC 2 518 120),
+//   13 notes de frais (240 000), 208 écritures ; résultat 2025
+//   inchangé (+1 412 500).
 //
 // Structure suivie : restructuration validée par Cap le 30 nov. 2026
 // (6 modules : Aujourd'hui, Client, Fournisseur, Trésorerie, Dépenses,
@@ -521,6 +529,8 @@ export async function seedDemoEnterprise(entrepriseId, userId, tx, { token, refr
     chequesRecus: 0, chequesDeposes: 0,
     rapprochements: [],
     cloture: null,
+    // Opérations du jour (datées de `now`, régénérées à chaque reset).
+    jour: { date: null, factures: 0, ventesTTC: 0, encaissements: 0, depenses: 0, depensesMontant: 0, facturesAchat: 0, achatsTTC: 0 },
   };
 
   // Comptes du seed préchargés en UNE requête (perf démo, 28 nov. 2026).
@@ -631,12 +641,19 @@ export async function seedDemoEnterprise(entrepriseId, userId, tx, { token, refr
 
   // 2 employés — Aya liée à l'utilisateur démo (annuaire) ; Kofi a son
   // propre utilisateur (les notes de frais sont rattachées à un user).
-  const [kofiUser] = await tx.insert(users).values({
-    entrepriseId, username: `demo_${entrepriseId}_kofi`,
-    email: `demo-${entrepriseId}-kofi@${DEMO_EMAIL_DOMAIN}`,
-    passwordHash: await hashPassword(crypto.randomBytes(32).toString('hex')),
-    nom: 'Mensah', prenom: 'Kofi', role: 'employee', actif: true,
-  }).returning();
+  // L'utilisateur Kofi est créé à la première semence, RÉUTILISÉ au
+  // reset (le wipe le conserve : un INSERT échouerait en unicité).
+  const kofiEmail = `demo-${entrepriseId}-kofi@${DEMO_EMAIL_DOMAIN}`;
+  let [kofiUser] = await tx.select().from(users)
+    .where(and(eq(users.entrepriseId, entrepriseId), eq(users.email, kofiEmail))).limit(1);
+  if (!kofiUser) {
+    [kofiUser] = await tx.insert(users).values({
+      entrepriseId, username: `demo_${entrepriseId}_kofi`,
+      email: kofiEmail,
+      passwordHash: await hashPassword(crypto.randomBytes(32).toString('hex')),
+      nom: 'Mensah', prenom: 'Kofi', role: 'employee', actif: true,
+    }).returning();
+  }
   const [employeAya] = await tx.insert(employes).values({
     entrepriseId, userId, matricule: ids.employeeMatricule,
     nom: 'Kouassi', prenom: 'Aya', telephone: '+228 90 11 22 33',
@@ -1009,6 +1026,63 @@ export async function seedDemoEnterprise(entrepriseId, userId, tx, { token, refr
     entrepriseId, annee: EXERCICE_YEAR, userId, executor: tx,
   });
   summary.cloture = cloture;
+
+  // --- Opérations du JOUR (date de `now` : création ou reset). ---
+  // Le tableau de bord (« Aujourd'hui »), l'onglet Reçus et le rapport
+  // du jour filtrent sur la date réelle : sans opérations datées
+  // d'aujourd'hui, la démo y serait vide (tout l'exercice est en
+  // 2025). Ces 4 opérations sont datées de `now` à chaque reset, donc
+  // la démo est vivante chaque matin. Elles sont dans l'exercice 2026
+  // (ouvert, après la clôture 2025) et ne changent pas le résultat
+  // 2025 (+1 412 500).
+  const jourISO = isoDate(now);
+  const echeanceJour = (delaiJours) => new Date(now.getTime() + delaiJours * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const anneeJour = now.getFullYear();
+  const moisJour = pad2(now.getMonth() + 1);
+  summary.jour.date = jourISO;
+  const factureJour1 = await createInvoice(tx, ctx, {
+    numero: ids.invoiceNumber(anneeJour, 1),
+    client: C1, date: jourISO, echeance: echeanceJour(C1.delaiPaiement),
+    statut: 'envoyee',
+    lines: [{ produitId: P1.id, description: P1.nom, quantite: 1, prixUnitaire: 75000 }],
+    notes: 'Facture du jour — démonstration (régénérée à chaque reset).',
+  });
+  await payInvoice(tx, ctx, factureJour1, {
+    montant: factureJour1.totalTTC, modePaiement: 'mobile_money', date: jourISO,
+    compteBancaireId: tmoney.id, reference: `TM-FACT-${anneeJour}-${entrepriseId}-0001`,
+  });
+  const factureJour2 = await createInvoice(tx, ctx, {
+    numero: ids.invoiceNumber(anneeJour, 2),
+    client: C3, date: jourISO, echeance: echeanceJour(C3.delaiPaiement),
+    statut: 'envoyee',
+    lines: [{ produitId: P4.id, description: P4.nom, quantite: 2, prixUnitaire: 20000 }],
+    notes: 'Facture du jour — démonstration (régénérée à chaque reset).',
+  });
+  await payInvoice(tx, ctx, factureJour2, {
+    montant: factureJour2.totalTTC, modePaiement: 'especes', date: jourISO,
+    reference: `ESP-FACT-${anneeJour}-${entrepriseId}-0002`,
+  });
+  summary.jour.factures = 2;
+  summary.jour.ventesTTC = round2(factureJour1.totalTTC + factureJour2.totalTTC);
+  summary.jour.encaissements = summary.jour.ventesTTC;
+  await createExpenseNote(tx, ctx, {
+    employeUserId: userId, categorie: categories.Transport, montant: 15000,
+    date: jourISO, description: `Transport — Aya Kouassi — ${moisJour}/${anneeJour} (démo du jour)`,
+    modeRemboursement: 'especes', compteBancaireId: null,
+    reference: `RMB-DEMO-${anneeJour}-${entrepriseId}-001`,
+  });
+  summary.jour.depenses = 1;
+  summary.jour.depensesMontant = 15000;
+  const loyerJour = await createSupplierInvoice(tx, ctx, {
+    fournisseur: F_Loyer, numero: `FACT-ACH-${anneeJour}-${entrepriseId}-0001`,
+    date: jourISO, echeance: echeanceJour(F_Loyer.delaiPaiement),
+    lines: [{ description: `Loyer bureau — ${moisJour}/${anneeJour}`, quantite: 1, prixUnitaire: 75000 }],
+    compteAchatsNumero: '613',
+  });
+  // Impayée : le relevé fournisseur et les décaissements « à payer »
+  // ont du contenu dans la période courante.
+  summary.jour.facturesAchat = 1;
+  summary.jour.achatsTTC = loyerJour.totalTTC;
 
   // Session (comme au login) + audit de connexion.
   if (token && refreshToken) {

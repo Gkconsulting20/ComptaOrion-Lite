@@ -38,63 +38,93 @@ test('identifiants démo : numéros fournisseur et facture d’achat (2025)', ()
 });
 
 // ---------------------------------------------------------------------------
-// Pool de démos instantanées (3 déc. 2026) — base factice.
+// Démo fixe (4 déc. 2026) — base factice.
 // ---------------------------------------------------------------------------
-const { assignPooledDemo } = await import('../src/services/demoPool.js');
+const { serveFixedDemo, getFixedDemoEntrepriseId } = await import('../src/services/demoFixe.js');
 
-function fakePoolTx({ selects, updatedRow }) {
+function fakeFixedDemoExecutor({ paramRows, selects }) {
   const inserts = [];
   const updates = [];
   let selectIndex = 0;
   const chain = {
     from: () => chain,
     where: () => chain,
-    orderBy: () => chain,
     limit: () => chain,
-    for: async () => selects[selectIndex++] || [],
     then: (resolve, reject) => Promise.resolve(selects[selectIndex++] || []).then(resolve, reject),
   };
   const tx = {
     inserts,
     updates,
+    insert: () => ({ values: (rows) => { inserts.push(rows); return {}; } }),
+    update: () => ({ set: (values) => { updates.push(values); return { where: () => ({}) }; } }),
+  };
+  return {
+    inserts,
+    updates,
+    execute: async () => ({ rows: paramRows }),
     select: () => chain,
-    insert: (table) => ({
-      values: (rows) => { inserts.push({ table, rows }); return {}; },
-    }),
-    update: (table) => ({
-      set: (values) => {
-        updates.push({ table, values });
-        return { where: () => ({ returning: async () => [updatedRow] }) };
-      },
-    }),
     transaction: async (cb) => cb(tx),
   };
-  return tx;
 }
 
-test('pool démo : stock vide → assignPooledDemo retourne null (repli génération)', async () => {
-  const tx = fakePoolTx({ selects: [[]], updatedRow: null });
-  const result = await assignPooledDemo({ ipAddress: '203.0.113.9', executor: tx });
-  assert.equal(result, null);
+const ENTREPRISE_FIXE = { id: 42, nom: 'Entreprise de démonstration (services)', isDemo: true, email: 'demo-abc@demo.comptaorion.com' };
+const DEMO_USER_FIXE = { id: 99, username: 'demo_abc', email: 'demo-abc@demo.comptaorion.com', nom: 'Démonstration', prenom: '', role: 'admin', entrepriseId: 42 };
+const PARAM_FIXE = [{ cle: 'demo_fixe_entreprise_id', valeur: '42' }];
+
+test('démo fixe : sans paramètre, serveFixedDemo retourne null (repli génération)', async () => {
+  const executor = fakeFixedDemoExecutor({ paramRows: [], selects: [] });
+  assert.equal(await serveFixedDemo({ ipAddress: '203.0.113.9', executor }), null);
 });
 
-test('pool démo : attribution marque la ligne attribuee et crée la session', async () => {
-  const poolRow = { id: 7, entrepriseId: 42, userId: 99, statut: 'disponible' };
-  const entreprise = { id: 42, nom: 'Entreprise de démonstration (services)', isDemo: true };
-  const demoUser = { id: 99, username: 'demo_abc', email: 'demo-abc@demo.comptaorion.com', nom: 'Démonstration', prenom: '', role: 'admin', entrepriseId: 42 };
-  const tx = fakePoolTx({ selects: [[poolRow], [entreprise], [demoUser]], updatedRow: { ...poolRow, statut: 'attribuee' } });
-  const result = await assignPooledDemo({ ipAddress: '203.0.113.9', userAgent: 'test', executor: tx });
-  assert.ok(result, 'une démo doit être attribuée');
-  assert.equal(result.fromPool, true);
+test('démo fixe : serveFixedDemo sert toujours la même entreprise et le même utilisateur', async () => {
+  const executor = fakeFixedDemoExecutor({
+    paramRows: PARAM_FIXE,
+    selects: [[ENTREPRISE_FIXE], [DEMO_USER_FIXE], []],
+  });
+  const result = await serveFixedDemo({ ipAddress: '203.0.113.9', userAgent: 'test', executor });
+  assert.ok(result, 'la démo fixe doit être servie');
+  assert.equal(result.fromPool, false);
   assert.equal(result.entreprise.id, 42);
   assert.equal(result.user.id, 99);
   assert.equal(typeof result.token, 'string');
   assert.equal(typeof result.refreshToken, 'string');
-  const poolUpdate = tx.updates.find((u) => String(u.table?.name || u.table).includes('demo_pool') || u.values?.statut === 'attribuee');
-  assert.ok(poolUpdate, 'la ligne du pool doit être marquée attribuee');
-  assert.equal(poolUpdate.values.statut, 'attribuee');
-  assert.equal(poolUpdate.values.attributedIp, '203.0.113.9');
-  assert.ok(tx.inserts.length >= 2, 'session + audit de connexion attendus');
+  assert.equal(executor.inserts.length, 2, 'session + audit de connexion attendus');
+});
+
+test('démo fixe : entreprise désignée mais non démo → null', async () => {
+  const executor = fakeFixedDemoExecutor({
+    paramRows: PARAM_FIXE,
+    selects: [[{ ...ENTREPRISE_FIXE, isDemo: false }]],
+  });
+  assert.equal(await serveFixedDemo({ ipAddress: '203.0.113.9', executor }), null);
+});
+
+test('paramètres plateforme : lecture et validation de demo_fixe_entreprise_id', async () => {
+  const params = await getPlatformParams({ execute: async () => ({ rows: PARAM_FIXE }) });
+  assert.equal(params.demo_fixe_entreprise_id, 42);
+  await assert.rejects(setPlatformParam('demo_fixe_entreprise_id', 'abc'), /identifiant d’entreprise valide/);
+  await assert.rejects(setPlatformParam('demo_fixe_entreprise_id', '1'), /plateforme/);
+  await assert.rejects(setPlatformParam('demo_fixe_entreprise_id', '0'), /identifiant d’entreprise valide/);
+  const fakeExecutor = {
+    execute: async () => ({ rows: [{ cle: 'demo_fixe_entreprise_id', valeur: '42' }] }),
+  };
+  const row = await setPlatformParam('demo_fixe_entreprise_id', '42', 'admin@orionexa.net', fakeExecutor);
+  assert.equal(row.valeur, '42');
+});
+
+test('purge : la démo fixe n’est jamais candidate', () => {
+  const candidate = {
+    entrepriseId: 101, isDemo: true, createdAt: daysAgo(8), saasClient: null,
+    hasPaidSubscription: false, hasPaidSubscriptionInvoice: false,
+  };
+  const paramsFixe = { ...PARAMS, demo_fixe_entreprise_id: 101 };
+  const result = classifyPurgeCandidate(candidate, paramsFixe, NOW);
+  assert.equal(result.eligible, false);
+  assert.equal(result.reason, 'demo_fixe');
+  // Sans le paramètre, la même vieille démo serait éligible.
+  const sansParametre = classifyPurgeCandidate(candidate, PARAMS, NOW);
+  assert.equal(sansParametre.eligible, true);
+  assert.equal(sansParametre.motif, 'demo_expiree');
 });
 
 test('suppression : la ligne du pool est supprimée avec l’entreprise démo', async () => {
@@ -110,7 +140,7 @@ test('suppression : la ligne du pool est supprimée avec l’entreprise démo', 
   assert.ok(sqlText.includes('demo_pool'), 'demo_pool doit être supprimée avec l’entreprise');
 });
 
-test('purge : une démo disponible en stock n’est jamais candidate (SQL)', async () => {
+test('purge : la démo fixe est exclue par le SQL (paramètre plateforme)', async () => {
   const queries = [];
   const fakeExecutor = {
     execute: async (query) => {
@@ -120,8 +150,8 @@ test('purge : une démo disponible en stock n’est jamais candidate (SQL)', asy
   };
   await findPurgeCandidates(PARAMS, NOW, fakeExecutor);
   const sqlText = queries.join('\n');
-  assert.ok(sqlText.includes('demo_pool'), 'la sélection des candidats doit exclure le stock du pool');
-  assert.ok(sqlText.includes("dp.statut = 'disponible'"), 'seules les démos disponibles sont exclues');
+  assert.ok(sqlText.includes('demo_fixe_entreprise_id'), 'la sélection des candidats doit exclure la démo fixe');
+  assert.ok(sqlText.includes('parametres_plateforme'), 'l’exclusion passe par le paramètre plateforme');
 });
 
 test('identifiants démo : préfixés par entreprise, jamais nus (R1)', () => {
@@ -179,6 +209,7 @@ test('paramètres plateforme : défauts quand la table est vide', async () => {
   const fakeExecutor = { execute: async () => ({ rows: [] }) };
   assert.deepEqual(await getPlatformParams(fakeExecutor), {
     trial_deletion_delay_days: 30, demo_retention_days: 7, trial_purge_enabled: false,
+    demo_fixe_entreprise_id: null,
   });
 });
 

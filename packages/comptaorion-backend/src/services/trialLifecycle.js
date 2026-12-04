@@ -9,6 +9,14 @@
 // est à false, le job tourne en dry-run (sélection + journalisation
 // seulement, aucune suppression réelle).
 //
+// DÉMO FIXE (décision Cap, 4 déc. 2026) : UNE seule entreprise démo
+// permanente (paramètre demo_fixe_entreprise_id), servie à chaque
+// clic sur « Essayer la démo » et remise comme au départ chaque nuit
+// (reset). Elle n'est JAMAIS purgée (exclue dans
+// classifyPurgeCandidate + findPurgeCandidates) et ne peut jamais
+// être supprimée par le wipe (wipeEnterpriseContent refuse l'id 1 et
+// exige une entreprise démo).
+//
 // Gardes (§6.3, adaptées Lite) : jamais l'entreprise 1 (ORIONEXA),
 // jamais une démo dans la purge des essais, jamais sans ligne
 // saasClients (cas signalé, non supprimé), statut 'trial' uniquement,
@@ -31,7 +39,17 @@ const DEFAULTS = {
   trial_deletion_delay_days: 30,
   demo_retention_days: 7,
   trial_purge_enabled: false,
+  // Démo fixe (4 déc. 2026) : id de l'entreprise démo permanente, ou
+  // null si aucune démo fixe n'est désignée.
+  demo_fixe_entreprise_id: null,
 };
+
+function parseEntrepriseId(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const value = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(value) || value < 1) return fallback;
+  return value;
+}
 
 function parseDelayDays(raw, fallback) {
   const value = Number.parseInt(String(raw ?? ''), 10);
@@ -60,6 +78,8 @@ export async function getPlatformParams(executor = db) {
         params.demo_retention_days = parseDelayDays(row.valeur, DEFAULTS.demo_retention_days);
       } else if (row.cle === 'trial_purge_enabled') {
         params.trial_purge_enabled = parseEnabled(row.valeur, DEFAULTS.trial_purge_enabled);
+      } else if (row.cle === 'demo_fixe_entreprise_id') {
+        params.demo_fixe_entreprise_id = parseEntrepriseId(row.valeur, DEFAULTS.demo_fixe_entreprise_id);
       }
     }
   } catch (error) {
@@ -76,15 +96,28 @@ export async function getPlatformParams(executor = db) {
   if (process.env.TRIAL_PURGE_ENABLED !== undefined) {
     params.trial_purge_enabled = parseEnabled(process.env.TRIAL_PURGE_ENABLED, params.trial_purge_enabled);
   }
+  if (process.env.DEMO_FIXE_ENTREPRISE_ID !== undefined) {
+    params.demo_fixe_entreprise_id = parseEntrepriseId(process.env.DEMO_FIXE_ENTREPRISE_ID, params.demo_fixe_entreprise_id);
+  }
   return params;
 }
 
 export async function setPlatformParam(cle, valeur, updatedBy = null, executor = db) {
-  const allowed = ['trial_deletion_delay_days', 'demo_retention_days', 'trial_purge_enabled'];
+  const allowed = ['trial_deletion_delay_days', 'demo_retention_days', 'trial_purge_enabled', 'demo_fixe_entreprise_id'];
   if (!allowed.includes(cle)) throw Object.assign(new Error(`Paramètre inconnu : ${cle}`), { status: 400 });
   if (cle === 'trial_purge_enabled') {
     if (!['true', 'false'].includes(String(valeur).trim().toLowerCase())) {
       throw Object.assign(new Error('trial_purge_enabled doit être true ou false.'), { status: 400 });
+    }
+  } else if (cle === 'demo_fixe_entreprise_id') {
+    // Entier >= 1, ou vide pour retirer la désignation. L'entreprise 1
+    // (plateforme ORIONEXA) ne peut jamais être désignée comme démo.
+    const id = parseEntrepriseId(valeur, -1);
+    if (String(valeur ?? '').trim() !== '' && id < 1) {
+      throw Object.assign(new Error('demo_fixe_entreprise_id doit être un identifiant d’entreprise valide.'), { status: 400 });
+    }
+    if (id === PLATFORM_OWNER_ENTREPRISE_ID) {
+      throw Object.assign(new Error('L’entreprise 1 est la plateforme ; elle ne peut pas être désignée comme démo.'), { status: 400 });
     }
   } else {
     const days = parseDelayDays(valeur, -1);
@@ -110,6 +143,11 @@ export function classifyPurgeCandidate(candidate, params, now = new Date()) {
   const { entrepriseId, isDemo, saasClient, hasPaidSubscription, hasPaidSubscriptionInvoice } = candidate;
   if (entrepriseId === PLATFORM_OWNER_ENTREPRISE_ID) {
     return { eligible: false, motif: null, reason: 'entreprise_plateforme', orphan: false };
+  }
+  // Démo fixe (4 déc. 2026) : l'entreprise démo permanente n'est
+  // JAMAIS purgée, quel que soit son âge.
+  if (params.demo_fixe_entreprise_id && entrepriseId === params.demo_fixe_entreprise_id) {
+    return { eligible: false, motif: null, reason: 'demo_fixe', orphan: false };
   }
   if (isDemo) {
     const createdAt = candidate.createdAt ? new Date(candidate.createdAt) : null;
@@ -329,6 +367,77 @@ export async function deleteEnterpriseData(tx, entrepriseId, entrepriseEmail = n
   return counts;
 }
 
+// ---------------------------------------------------------------------------
+// Wipe du contenu d'une entreprise SANS supprimer sa fiche (démo fixe).
+// ---------------------------------------------------------------------------
+// Comme deleteEnterpriseData, mais la fiche entreprises, les
+// utilisateurs gardés et la ligne saasClients sont CONSERVÉS : après
+// le wipe, l'entreprise a le même id, le même utilisateur démo et le
+// même statut SaaS — il ne reste qu'à réinitialiser le plan comptable
+// et à re-seeder (resetFixedDemoEnterprise, services/demoFixe.js).
+// Les utilisateurs NON gardés (créés par un visiteur dans Réglages)
+// sont supprimés : la démo restaurée a exactement les utilisateurs du
+// seed. Les lignes demo_pool de l'entreprise sont supprimées (elle
+// n'est plus une démo de stock). Les tables sans entreprise_id sont
+// traitées comme dans deleteEnterpriseData (sous-requêtes).
+// Gardes : jamais l'entreprise 1 ; la liste des utilisateurs à garder
+// est obligatoire (refus si vide) ; l'appelant vérifie en plus que
+// l'entreprise est bien la démo fixe désignée (isDemo + paramètre).
+export async function wipeEnterpriseContent(tx, entrepriseId, keepUserEmails = []) {
+  const id = Number(entrepriseId);
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('Identifiant entreprise invalide.');
+  if (id === PLATFORM_OWNER_ENTREPRISE_ID) throw new Error('L’entreprise de la plateforme (id 1) ne peut jamais être nettoyée.');
+  if (!Array.isArray(keepUserEmails) || keepUserEmails.length === 0) {
+    throw new Error('wipeEnterpriseContent exige la liste des utilisateurs à garder.');
+  }
+  const counts = {};
+  const deletedCount = (result) => Number(result?.rowCount ?? 0);
+  const [entrepriseRow] = await tx.execute(sql`SELECT email FROM entreprises WHERE id = ${id}`).then((r) => r?.rows || r || []);
+  const entrepriseEmail = entrepriseRow?.email || null;
+  if (!entrepriseRow) throw new Error('Entreprise introuvable.');
+  // Tables sans entreprise_id, par sous-requête sur le parent.
+  counts.ligne_inventaires_tournants = deletedCount(await tx.execute(sql.raw(
+    `DELETE FROM ligne_inventaires_tournants WHERE inventaire_id IN (SELECT id FROM inventaires_tournants WHERE entreprise_id = ${id})`,
+  )));
+  counts.import_records = deletedCount(await tx.execute(sql.raw(
+    `DELETE FROM import_records WHERE batch_id IN (SELECT id FROM import_batches WHERE entreprise_id = ${id})`,
+  )));
+  counts.webhook_deliveries = deletedCount(await tx.execute(sql.raw(
+    `DELETE FROM webhook_deliveries WHERE subscription_id IN (SELECT id FROM webhook_subscriptions WHERE entreprise_id = ${id})`,
+  )));
+  counts.password_reset_tokens = deletedCount(await tx.execute(sql.raw(
+    `DELETE FROM password_reset_tokens WHERE user_id IN (SELECT id FROM users WHERE entreprise_id = ${id})`,
+  )));
+  counts.email_verification_codes = deletedCount(await tx.execute(sql.raw(
+    `DELETE FROM email_verification_codes WHERE user_id IN (SELECT id FROM users WHERE entreprise_id = ${id})`,
+  )));
+  counts.saas_ventes = deletedCount(await tx.execute(sql.raw(
+    `DELETE FROM saas_ventes WHERE client_id IN (SELECT id FROM saas_clients WHERE entreprise_id = ${id}) OR abonnement_id IN (SELECT id FROM abonnements WHERE entreprise_id = ${id})`,
+  )));
+  if (entrepriseEmail) {
+    counts.inscriptions_en_attente = deletedCount(await tx.execute(sql`DELETE FROM inscriptions_en_attente WHERE email = ${entrepriseEmail}`));
+  }
+  // audit_connexions et sessions utilisent enterprise_id (et non entreprise_id).
+  counts.audit_connexions = await deleteRows(tx, 'audit_connexions', id, 'enterprise_id');
+  counts.sessions = await deleteRows(tx, 'sessions', id, 'enterprise_id');
+  for (const table of DELETE_BY_ENTREPRISE_ID) {
+    if (table === 'audit_connexions' || table === 'sessions') continue;
+    // Conservés par le wipe : la fiche entreprise, ses utilisateurs
+    // (traités ci-dessous) et sa ligne SaaS.
+    if (table === 'entreprises' || table === 'users' || table === 'saas_clients') continue;
+    counts[table] = await deleteRows(tx, table, id);
+  }
+  // Utilisateurs : tous sauf ceux gardés (identifiés par e-mail).
+  const usersRows = await tx.execute(sql`SELECT id, email FROM users WHERE entreprise_id = ${id}`).then((r) => r?.rows || r || []);
+  const kept = new Set(keepUserEmails.map((e) => String(e).toLowerCase()));
+  counts.users = 0;
+  for (const userRow of usersRows) {
+    if (kept.has(String(userRow.email || '').toLowerCase())) continue;
+    counts.users += await deleteRows(tx, 'users', userRow.id, 'id');
+  }
+  return counts;
+}
+
 async function countEnterpriseContent(tx, entrepriseId) {
   const id = Number(entrepriseId);
   const [row] = await tx.execute(sql`
@@ -358,11 +467,13 @@ export async function findPurgeCandidates(params, now = new Date(), executor = d
     FROM entreprises e
     LEFT JOIN saas_clients sc ON sc.entreprise_id = e.id
     WHERE e.id <> ${PLATFORM_OWNER_ENTREPRISE_ID}
-    -- Pool de démos instantanées (3 déc. 2026) : une démo DISPONIBLE
-    -- en stock n'est jamais purgée — c'est du matériel de
-    -- démonstration, pas une démo utilisée (cf. demoPool.js).
-    AND NOT EXISTS (SELECT 1 FROM demo_pool dp
-      WHERE dp.entreprise_id = e.id AND dp.statut = 'disponible')
+    -- Démo fixe (4 déc. 2026) : l'entreprise démo permanente n'est
+    -- jamais candidate (défense en profondeur : classifyPurgeCandidate
+    -- l'exclut aussi, motif 'demo_fixe'). Le pool de démos
+    -- instantanées a été retiré le même jour : plus aucune exclusion
+    -- liée à demo_pool ici.
+    AND e.id <> COALESCE((SELECT valeur::int FROM parametres_plateforme
+      WHERE cle = 'demo_fixe_entreprise_id' AND valeur ~ '^[0-9]+$'), -1)
     ORDER BY e.created_at ASC
   `).then((r) => r?.rows || r || []);
   const candidats = [];
