@@ -7,6 +7,11 @@ import emailService from '../services/emailService.js';
 
 const router = express.Router();
 
+// Montant TTC d'une facture d'achat (les colonnes drizzle sont des
+// décimales = chaînes : Number() obligatoire, sinon la réduction
+// concatène des chaînes). Repli HT + TVA si le TTC n'est pas renseigné.
+const montantTTC = (f) => Number(f.totalTTC) || (Number(f.totalHT || 0) + Number(f.totalTVA || 0));
+
 // GET /api/fournisseurs - Liste des fournisseurs avec pagination
 router.get('/', async (req, res) => {
   try {
@@ -61,7 +66,9 @@ router.get('/', async (req, res) => {
 });
 
 // GET /api/fournisseurs/:id - Récupérer un fournisseur
-router.get('/:id', async (req, res) => {
+// (\\d+) : ne pas intercepter les sous-routes GET /detail/* définies
+// plus bas, sinon elles répondraient 404 « Fournisseur non trouvé ».
+router.get('/:id(\\d+)', async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -466,8 +473,8 @@ router.post('/etat-compte', async (req, res) => {
       return !!facture;
     });
 
-    const totalFacture = facturesList.reduce((sum, f) => sum + (f.montantTotal || f.montantHT || 0), 0);
-    const totalPaye = paiementsFournisseur.reduce((sum, p) => sum + (p.montant || 0), 0);
+    const totalFacture = facturesList.reduce((sum, f) => sum + montantTTC(f), 0);
+    const totalPaye = paiementsFournisseur.reduce((sum, p) => sum + Number(p.montant || 0), 0);
     const solde = totalFacture - totalPaye;
 
     res.json({
@@ -557,8 +564,8 @@ router.post('/etat-compte/email', async (req, res) => {
       return !!facture;
     });
 
-    const totalFacture = facturesList.reduce((sum, f) => sum + (f.montantTotal || f.montantHT || 0), 0);
-    const totalPaye = paiementsFournisseur.reduce((sum, p) => sum + (p.montant || 0), 0);
+    const totalFacture = facturesList.reduce((sum, f) => sum + montantTTC(f), 0);
+    const totalPaye = paiementsFournisseur.reduce((sum, p) => sum + Number(p.montant || 0), 0);
     const solde = totalFacture - totalPaye;
 
     const dateDebutFr = new Date(dateDebut).toLocaleDateString('fr-FR');
@@ -582,7 +589,7 @@ router.post('/etat-compte/email', async (req, res) => {
               <tr style="border-bottom: 1px solid #dee2e6;">
                 <td style="padding: 12px;">${f.numeroFacture || 'N/A'}</td>
                 <td style="padding: 12px;">${new Date(f.dateFacture).toLocaleDateString('fr-FR')}</td>
-                <td style="padding: 12px; text-align: right; font-weight: bold;">${(f.montantTotal || f.montantHT || 0).toLocaleString('fr-FR')} FCFA</td>
+                <td style="padding: 12px; text-align: right; font-weight: bold;">${montantTTC(f).toLocaleString('fr-FR')} FCFA</td>
                 <td style="padding: 12px; text-align: center;">
                   <span style="padding: 4px 12px; border-radius: 12px; font-size: 12px; background-color: ${f.statut === 'payee' ? '#d4edda' : '#fff3cd'}; color: ${f.statut === 'payee' ? '#155724' : '#856404'};">
                     ${f.statut === 'payee' ? '✅ Payée' : '⏳ En attente'}
@@ -626,7 +633,7 @@ router.post('/etat-compte/email', async (req, res) => {
       <div style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px;">
         <div style="text-align: center; margin-bottom: 30px; border-bottom: 2px solid #1976d2; padding-bottom: 20px;">
           <h1 style="color: #1976d2; margin: 0 0 10px 0;">ÉTAT DE COMPTE FOURNISSEUR</h1>
-          <p style="margin: 5px 0; font-size: 16px;"><strong>${fournisseur[0].nom}</strong></p>
+          <p style="margin: 5px 0; font-size: 16px;"><strong>${fournisseur[0].raisonSociale}</strong></p>
           <p style="margin: 5px 0; color: #666;">Période: ${dateDebutFr} au ${dateFinFr}</p>
         </div>
 
@@ -656,7 +663,7 @@ router.post('/etat-compte/email', async (req, res) => {
 
     await emailService.sendEmail({
       to: fournisseur[0].email,
-      subject: `État de Compte - ${fournisseur[0].nom} (${dateDebutFr} au ${dateFinFr})`,
+      subject: `État de Compte - ${fournisseur[0].raisonSociale} (${dateDebutFr} au ${dateFinFr})`,
       html: emailHtml,
       entrepriseId: req.entrepriseId,
       typeEmail: 'etat_compte'
@@ -726,9 +733,9 @@ router.get('/detail/achats', async (req, res) => {
     const achatsData = await db
       .select({
         id: facturesAchat.id,
-        numero: facturesAchat.numero,
+        numero: facturesAchat.numeroFacture,
         date: facturesAchat.dateFacture,
-        montant: facturesAchat.totalHT,
+        montant: facturesAchat.totalTTC,
         statut: facturesAchat.statut,
         fournisseurId: facturesAchat.fournisseurId
       })
@@ -739,7 +746,7 @@ router.get('/detail/achats', async (req, res) => {
     // Récupérer les noms des fournisseurs
     const fournisseurIds = [...new Set(achatsData.map(a => a.fournisseurId))];
     const fournisseursData = fournisseurIds.length > 0 ? await db
-      .select({ id: fournisseurs.id, nom: fournisseurs.nom })
+      .select({ id: fournisseurs.id, nom: fournisseurs.raisonSociale })
       .from(fournisseurs)
       .where(eq(fournisseurs.entrepriseId, eId)) : [];
     
@@ -785,7 +792,7 @@ router.get('/detail/paiements', async (req, res) => {
     // Récupérer les noms des fournisseurs
     const fournisseurIds = [...new Set(paiementsData.map(p => p.fournisseurId))];
     const fournisseursData = fournisseurIds.length > 0 ? await db
-      .select({ id: fournisseurs.id, nom: fournisseurs.nom })
+      .select({ id: fournisseurs.id, nom: fournisseurs.raisonSociale })
       .from(fournisseurs)
       .where(eq(fournisseurs.entrepriseId, eId)) : [];
     

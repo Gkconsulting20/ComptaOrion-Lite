@@ -2,17 +2,20 @@ import { Link } from 'wouter';
 import './guide.css';
 
 const features = [
-  ['Ventes de prestations', 'Factures multi-lignes, clients et dettes, reçus. Relance WhatsApp des impayés.'],
-  ['Prestations', 'Catalogue de prestations et tarifs. Aucun stock : Lite est réservé aux services.'],
+  ['Aujourd’hui', 'Tableau de bord du jour : ventes, dépenses, comptes à recevoir, actions rapides.'],
+  ['Client', 'Clients (avec termes de paiement), factures, comptes à recevoir (relevé, soldes, encaissement), prestations, compte client, reçus et rapports.'],
+  ['Prestations', 'Catalogue de prestations et tarifs, sous-module du module Client. Aucun stock : Lite est réservé aux services.'],
+  ['Fournisseur', 'Fournisseurs (avec termes de paiement), factures fournisseurs, décaissements, relevés et saisie par photo.'],
+  ['Trésorerie', 'Comptes bancaires et de caisse, mouvements (lecture seule), grand livre (consultation et saisie d’écriture équilibrée), rapprochement bancaire et états financiers.'],
+  ['Dépenses', 'Dépenses des employés uniquement, avec approbations et remboursements.'],
   ['TVA', 'Taux choisi à l’inscription : 0 %, 18 % (par défaut) ou taux personnalisé. Les factures affichent le montant hors taxes, la TVA et le total TTC.'],
-  ['Dépenses', 'Enregistrement des dépenses, avec approbations et remboursements.'],
+  ['Modes de paiement', 'Espèces, virement, mobile money (TMoney / Flooz), carte bancaire et chèque — avec numéro et banque du chèque quand le paiement est fait par chèque.'],
   ['Employés', 'Annuaire des employés dans le module Dépenses. Un employé peut être lié à son compte utilisateur, si vous le souhaitez — aucune liaison automatique n’est imposée.'],
   ['Saisie par photo', 'Préparer une dépense à partir d’une facture ou d’un reçu (photo JPEG, PNG ou WebP).'],
-  ['Caisse et banque', 'Trésorerie alimentée par les encaissements et les décaissements (dépenses directes et remboursements). Les chèques ne sont pas pris en charge.'],
-  ['Reçus et rapports', 'Rapport du jour, reçus, état de résultat et bilan. Impression ou enregistrement en PDF.'],
+  ['Reçus et rapports', 'Rapport du jour, reçus, relevé du solde dû par client, état de résultat et bilan. Impression ou enregistrement en PDF.'],
   ['Clôture d’exercice', 'Clôture et réouverture d’exercice, sans double-compte.'],
   ['Hors connexion', 'Ventes et dépenses mises en attente sur l’appareil sans réseau, puis synchronisées au retour de la connexion.'],
-  ['Réglages', 'Langue et devise d’affichage, installation sur l’écran d’accueil du téléphone.'],
+  ['Réglages', 'Informations de l’entreprise, langue et devise d’affichage, utilisateurs, abonnement, sécurité (changement de mot de passe, sessions), installation sur l’écran d’accueil du téléphone.'],
 ];
 
 const plans = [
@@ -24,7 +27,7 @@ const plans = [
     points: [
       '3 utilisateurs',
       '3 Go de stockage',
-      'Toutes les fonctionnalités de ComptaOrion Lite : ventes, dépenses, TVA, caisse et banque, rapports',
+      'Toutes les fonctionnalités de ComptaOrion Lite : clients, fournisseurs, trésorerie, dépenses, TVA, rapports',
     ],
   },
   {
@@ -35,7 +38,7 @@ const plans = [
     points: [
       '10 utilisateurs',
       '10 Go de stockage',
-      'Toutes les fonctionnalités de ComptaOrion Lite : ventes, dépenses, TVA, caisse et banque, rapports',
+      'Toutes les fonctionnalités de ComptaOrion Lite : clients, fournisseurs, trésorerie, dépenses, TVA, rapports',
       'Assistance prioritaire',
     ],
   },

@@ -9,8 +9,6 @@ import {
   commandesAchatItems,
   transactionsTresorerie,
   comptesBancaires,
-  mouvementsStock,
-  produits,
   entreprises
 } from '../schema.js';
 import { eq, and, sql, desc } from 'drizzle-orm';
@@ -339,42 +337,21 @@ router.put('/factures/:id/valider', async (req, res) => {
       })
       .where(eq(fournisseurs.id, facture.fournisseurId));
 
-    // ✅ NOUVEAU: Génération automatique des mouvements de stock ENTRÉE
+    // Lite = services uniquement, AUCUN stock (restructuration Lite,
+    // 3 déc. 2026, Cap) : la validation d'une facture fournisseur ne
+    // crée plus de mouvements de stock et ne touche plus aux quantités
+    // des prestations. Les lignes de la facture restent consultables
+    // via GET /api/achats/factures/:id.
     const factureItems = await db
       .select()
       .from(factureAchatItems)
       .where(eq(factureAchatItems.factureId, parseInt(id)));
 
-    for (const item of factureItems) {
-      if (item.produitId) {
-        // Créer mouvement de stock ENTRÉE
-        await db.insert(mouvementsStock).values({
-          entrepriseId: req.entrepriseId,
-          produitId: item.produitId,
-          type: 'entree',
-          quantite: item.quantite,
-          prixUnitaire: item.prixUnitaire,
-          reference: `Facture ${updated.numeroFacture}`,
-          notes: `Réception depuis facture fournisseur ${updated.numeroFactureFournisseur || updated.numeroFacture}`,
-          userId: req.user.id
-        });
-
-        // Mettre à jour le stock du produit
-        await db
-          .update(produits)
-          .set({
-            quantite: sql`${produits.quantite} + ${item.quantite}`,
-            updatedAt: new Date()
-          })
-          .where(eq(produits.id, item.produitId));
-      }
-    }
-
-    console.log(`✅ Facture ${updated.numeroFacture} validée - ${factureItems.length} mouvements de stock créés`);
+    console.log(`✅ Facture ${updated.numeroFacture} validée (${factureItems.length} ligne(s), sans mouvement de stock — Lite est réservé aux services)`);
 
     return res.json({
       success: true,
-      message: 'Facture validée avec succès et stock mis à jour',
+      message: 'Facture validée avec succès',
       data: updated
     });
   } catch (error) {

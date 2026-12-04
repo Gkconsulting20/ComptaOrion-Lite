@@ -187,7 +187,20 @@ router.post('/lite-sale', async (req, res) => {
       if (idempotency.replay) return idempotency;
       let client;
       if (hasNewClient) {
-        [client] = await tx.insert(clients).values({ entrepriseId: req.entrepriseId, nom: String(newClient.nom).trim(), telephone: String(newClient.telephone).trim(), type: 'particulier' }).returning();
+        // Création du client depuis une vente : on conserve aussi les
+        // termes de paiement et les coordonnées s'ils sont fournis
+        // (restructuration Lite, 3 déc. 2026 : création client AVEC
+        // termes de paiement).
+        [client] = await tx.insert(clients).values({
+          entrepriseId: req.entrepriseId,
+          nom: String(newClient.nom).trim(),
+          telephone: String(newClient.telephone).trim(),
+          type: 'particulier',
+          email: newClient.email ? String(newClient.email).trim() : null,
+          adresse: newClient.adresse ? String(newClient.adresse).trim() : null,
+          ville: newClient.ville ? String(newClient.ville).trim() : null,
+          delaiPaiement: Number.isInteger(Number(newClient.delaiPaiement)) ? Number(newClient.delaiPaiement) : 30
+        }).returning();
       } else {
         [client] = await tx.select().from(clients).where(and(eq(clients.id, Number(clientId)), eq(clients.entrepriseId, req.entrepriseId))).limit(1);
         if (!client) throw Object.assign(new Error('Client non trouvé'), { status: 404 });

@@ -6,7 +6,6 @@ import { cacheRead, cacheWrite, clearDemoScope, listQueue, queueWrite, removeQue
 import AiAssistant from './AiAssistant.jsx';
 import PaymentAnalysis from './PaymentAnalysis.jsx';
 import FinancialStatements from './FinancialStatements.jsx';
-import TestReport from './TestReport.jsx';
 import CommercialSpace from './CommercialSpace.jsx';
 import AccountingAccountsPage from './AccountingAccountsPage.jsx';
 import BankReconciliationPage from './bank-reconciliation/BankReconciliationPage.jsx';
@@ -98,6 +97,12 @@ export default function LiteApp({ onLogout }) {
 
 function LiteShell({ user, onLogout }) {
   const [page, setPage] = useState('today');
+  const [pageTab, setPageTab] = useState(null);
+  // Restructuration Lite (3 déc. 2026, Cap) : aller à un module,
+  // éventuellement sur un onglet précis (ex. depuis les actions rapides
+  // d'Aujourd'hui). Le module est remonté (key) quand l'onglet demandé
+  // change, pour ouvrir le bon onglet.
+  const goTo = useCallback((nextPage, nextTab) => { setPage(nextPage); setPageTab(nextTab || null); }, []);
   const isDemo = user.isDemo === true || localStorage.getItem('demo') === '1';
   const isPlatformOwner = user.role === 'admin' && String(user.email || '').trim().toLowerCase() === 'admin@orionexa.net';
   const [online, setOnline] = useState(navigator.onLine);
@@ -254,28 +259,31 @@ function LiteShell({ user, onLogout }) {
     logout();
   };
   const saveSettings = (next) => { setSettings(next); localStorage.setItem(`lite-settings-${user.id || user.entrepriseId}`, JSON.stringify(next)); setToast(t('Préférences enregistrées', 'Preferences saved')); };
+  // Restructuration Lite (3 déc. 2026, Cap) : 6 modules — Aujourd'hui,
+  // Client, Fournisseur, Trésorerie, Dépenses, Réglages. Les anciennes
+  // entrées (Ventes, Clients & dettes, Reçus & rapports, Comptes, Banque,
+  // Saisie par photo, Tests) deviennent des onglets ou des fonctionnalités
+  // à l'intérieur des modules.
   const nav = [
-      ['today', t('Aujourd’hui', 'Today'), '⌂'], ['sales', t('Ventes', 'Sales'), '+'], ['debts', t('Clients & dettes', 'Customers & debts'), '◎'],
-     ['expenses', t('Dépenses', 'Expenses'), '−'], ['services', t('Prestations', 'Services'), '✦'], ['reports', t('Reçus & rapports', 'Receipts & reports'), '▤'], ['assistant', t('Saisie par photo', 'Photo entry'), '▧'], ['tests', t('Tests', 'Tests'), '✓'], ['settings', t('Réglages', 'Settings'), 'S'],
-      ['accounts', t('Comptes tiers', 'Third-party accounts'), '↔'],
-     ['bank-reconciliation', t('Rapprochement bancaire', 'Bank reconciliation'), '⇄'],
-     ...(isPlatformOwner ? [['commercial', t('Espace commercial', 'Commercial space'), 'C']] : [])
+    ['today', t('Aujourd’hui', 'Today'), '⌂'],
+    ['client', t('Client', 'Customer'), '◎'],
+    ['fournisseur', t('Fournisseur', 'Supplier'), '▣'],
+    ['tresorerie', t('Trésorerie', 'Treasury'), '¤'],
+    ['expenses', t('Dépenses', 'Expenses'), '−'],
+    ['settings', t('Réglages', 'Settings'), 'S'],
+    ...(isPlatformOwner ? [['commercial', t('Espace commercial', 'Commercial space'), 'C']] : [])
   ];
   if (page === 'commercial' && isPlatformOwner) return <CommercialSpace onBack={() => setPage('today')} />;
   return <div className="lite-app">
-      <aside className="lite-sidebar"><div className="lite-brand"><img src="/logo-comptaorion.png" alt="" /><span>ComptaOrion <b>Lite</b></span></div><nav>{nav.map(([id, label, mark]) => <button key={id} data-testid={`nav-${id}`} className={page === id ? 'active' : ''} onClick={() => setPage(id)}><i>{mark}</i>{label}</button>)}</nav><div className="lite-side-foot"><div className="lite-side-user"><span className="avatar">{(user.prenom || user.nom || 'O').slice(0, 1).toUpperCase()}</span><span>{user.prenom || user.nom || 'Mon entreprise'}</span></div><button className="lite-logout" data-testid="button-logout" onClick={logout}><span aria-hidden="true">↪</span>{t('Se déconnecter', 'Log out')}</button></div></aside>
-       <main className="lite-main">{isDemo && <DemoBanner t={t} onReset={resetDemo} onCreateAccount={createAccountFromDemo} onQuit={logout} />}<header className="lite-topbar"><div><span className={`network-dot ${online ? 'is-online' : ''}`}></span>{online ? t('En ligne', 'Online') : t('Hors connexion', 'Offline')}</div><div className="top-actions"><Link className="lite-guide-link" href="/guide">{t('Guide', 'Guide')}</Link>{isPlatformOwner && <button className="owner-portal-link" data-testid="nav-commercial-mobile" onClick={() => setPage('commercial')}>{t('Espace commercial', 'Commercial space')}</button>}{pending > 0 && <button className="sync-pill" onClick={syncQueue}>{pending} {t('à synchroniser', 'pending')}</button>}<button className="mobile-menu" onClick={() => setPage('today')}>ComptaOrion <b>Lite</b></button><button className="mobile-logout" data-testid="button-logout-mobile" onClick={logout}>{t('Déconnexion', 'Log out')}</button></div></header><div className="lite-content"><div className="lite-page">{page === 'today' && <Today data={visibleData} settings={settings} t={t} setPage={setPage} />}
-        {page === 'sales' && <Sales data={visibleData} settings={settings} t={t} write={write} reload={load} notify={setToast} />}
-      {page === 'debts' && <Debts data={data} settings={settings} t={t} write={write} reload={load} />}
+      <aside className="lite-sidebar"><div className="lite-brand"><img src="/logo-comptaorion.png" alt="" /><span>ComptaOrion <b>Lite</b></span></div><nav>{nav.map(([id, label, mark]) => <button key={id} data-testid={`nav-${id}`} className={page === id ? 'active' : ''} onClick={() => goTo(id)}><i>{mark}</i>{label}</button>)}</nav><div className="lite-side-foot"><div className="lite-side-user"><span className="avatar">{(user.prenom || user.nom || 'O').slice(0, 1).toUpperCase()}</span><span>{user.prenom || user.nom || 'Mon entreprise'}</span></div><button className="lite-logout" data-testid="button-logout" onClick={logout}><span aria-hidden="true">↪</span>{t('Se déconnecter', 'Log out')}</button></div></aside>
+       <main className="lite-main">{isDemo && <DemoBanner t={t} onReset={resetDemo} onCreateAccount={createAccountFromDemo} onQuit={logout} />}<header className="lite-topbar"><div><span className={`network-dot ${online ? 'is-online' : ''}`}></span>{online ? t('En ligne', 'Online') : t('Hors connexion', 'Offline')}</div><div className="top-actions"><Link className="lite-guide-link" href="/guide">{t('Guide', 'Guide')}</Link>{isPlatformOwner && <button className="owner-portal-link" data-testid="nav-commercial-mobile" onClick={() => setPage('commercial')}>{t('Espace commercial', 'Commercial space')}</button>}{pending > 0 && <button className="sync-pill" onClick={syncQueue}>{pending} {t('à synchroniser', 'pending')}</button>}<button className="mobile-menu" onClick={() => setPage('today')}>ComptaOrion <b>Lite</b></button><button className="mobile-logout" data-testid="button-logout-mobile" onClick={logout}>{t('Déconnexion', 'Log out')}</button></div></header><div className="lite-content"><div className="lite-page">{page === 'today' && <Today data={visibleData} settings={settings} t={t} setPage={goTo} />}
+        {page === 'client' && <ClientModule key={`client:${pageTab || ''}`} initialTab={pageTab} data={visibleData} rawData={data} settings={settings} t={t} write={write} reload={load} notify={setToast} />}
+      {page === 'fournisseur' && <FournisseurModule key={`fournisseur:${pageTab || ''}`} initialTab={pageTab} data={visibleData} settings={settings} t={t} write={write} reload={load} notify={setToast} goTo={goTo} />}
        {page === 'expenses' && <Expenses data={visibleData} user={user} settings={settings} t={t} write={write} reload={load} />}
-       {page === 'services' && <Prestations data={visibleData} settings={settings} t={t} write={write} reload={load} />}
-         {page === 'accounts' && <AccountingAccountsPage clients={data.clients} invoices={data.invoices} settings={settings} t={t} onChanged={load} />}
-        {page === 'bank-reconciliation' && <BankReconciliationPage settings={settings} t={t} onChanged={load} />}
-        {page === 'reports' && <><FinancialStatements settings={settings} t={t} /><LiteReports data={visibleData} settings={settings} t={t} /></>}
-      {page === 'assistant' && <AiAssistant settings={settings} t={t} notify={setToast} reload={load} setPage={setPage} />}
-       {page === 'tests' && <TestReport t={t} />}
-      {page === 'settings' && <Settings settings={settings} saveSettings={saveSettings} t={t} logout={logout} installPrompt={installPrompt} />}
-        </div></div>{toast && <div className="lite-toast">{toast}<span></span></div>}<nav className="lite-bottom-nav">{nav.slice(0, 6).map(([id, label, mark]) => <button key={id} data-testid={`mobile-nav-${id}`} className={page === id ? 'active' : ''} onClick={() => setPage(id)}><i>{mark}</i><small>{label}</small></button>)}<button data-testid="mobile-nav-accounts" className={page === 'accounts' ? 'active' : ''} onClick={() => setPage('accounts')}><i>↔</i><small>{t('Comptes', 'Accounts')}</small></button><button data-testid="mobile-nav-bank-reconciliation" className={page === 'bank-reconciliation' ? 'active' : ''} onClick={() => setPage('bank-reconciliation')}><i>⇄</i><small>{t('Banque', 'Bank')}</small></button><button className={page === 'assistant' ? 'active' : ''} onClick={() => setPage('assistant')}><i>▧</i><small>{t('Photo', 'Photo')}</small></button><button className={page === 'tests' ? 'active' : ''} onClick={() => setPage('tests')}><i>✓</i><small>{t('Tests', 'Tests')}</small></button><button className={page === 'reports' || page === 'settings' ? 'active' : ''} onClick={() => setPage(page === 'reports' ? 'settings' : 'reports')}><i>•••</i><small>{page === 'reports' ? t('Réglages', 'Settings') : t('Plus', 'More')}</small></button></nav></main>
+       {page === 'tresorerie' && <TresorerieModule key={`tresorerie:${pageTab || ''}`} initialTab={pageTab} data={visibleData} settings={settings} t={t} write={write} reload={load} notify={setToast} />}
+
+      {page === 'settings' && <Settings settings={settings} saveSettings={saveSettings} t={t} logout={logout} installPrompt={installPrompt} user={user} />}
+        </div></div>{toast && <div className="lite-toast">{toast}<span></span></div>}<nav className="lite-bottom-nav">{nav.filter(([id]) => id !== 'commercial').map(([id, label, mark]) => <button key={id} data-testid={`mobile-nav-${id}`} className={page === id ? 'active' : ''} onClick={() => goTo(id)}><i>{mark}</i><small>{label}</small></button>)}</nav></main>
   </div>;
 }
 
@@ -286,24 +294,24 @@ function Today({ data, settings, t, setPage }) {
   return <>
     <PageHead eyebrow={new Date().toLocaleDateString(settings.language === 'fr' ? 'fr-FR' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} title={t('Bonjour, voici votre journée.', 'Good morning, here is your day.')}><p className="muted">{t('Les chiffres essentiels, sans détour.', 'The essentials, without the noise.')}</p></PageHead>
     <section className="hero-metric"><span>{t('Solde de caisse du jour', 'Today’s cash balance')}</span><strong>{money(totalReceived - totalExpenses, settings.currency)}</strong><small>{t('Encaissements moins dépenses du jour', 'Today’s payments received minus expenses')}</small></section>
-    <div className="metric-grid"><Metric label={t('Ventes du jour', 'Today’s sales')} value={money(totalSales, settings.currency)} tone="coral" /><Metric label={t('Dépenses', 'Expenses')} value={money(totalExpenses, settings.currency)} tone="sand" /><Metric label={t('Impayés', 'Unpaid')} value={money(debts, settings.currency)} tone="ink" /><Metric label={t('Prestations', 'Services')} value={data.products.length} tone="mint" /></div>
+    <div className="metric-grid"><Metric label={t('Ventes du jour', 'Today’s sales')} value={money(totalSales, settings.currency)} tone="coral" /><Metric label={t('Dépenses', 'Expenses')} value={money(totalExpenses, settings.currency)} tone="sand" /><Metric label={t('À recevoir', 'Receivable')} value={money(debts, settings.currency)} tone="ink" /><Metric label={t('Prestations', 'Services')} value={data.products.length} tone="mint" /></div>
     <section className="quick-actions">
       <div className="section-title"><h2>{t('Gagner du temps', 'Save time')}</h2><span>{t('Actions rapides', 'Quick actions')}</span></div>
       <div className="action-grid">
-        <button onClick={() => setPage('sales')}><b>+</b><span>{t('Nouvelle vente', 'New sale')}</span></button>
+        <button onClick={() => setPage('client', 'factures')}><b>+</b><span>{t('Nouvelle facture', 'New invoice')}</span></button>
         <button onClick={() => setPage('expenses')}><b>−</b><span>{t('Ajouter une dépense', 'Add expense')}</span></button>
-        <button onClick={() => setPage('debts')}><b>◎</b><span>{t('Relancer un client', 'Remind customer')}</span></button>
-        <button className="photo-entry-action" onClick={() => setPage('assistant')} data-testid="button-photo-entry"><b>▧</b><span>{t('Saisir une facture par photo', 'Enter an invoice from a photo')}</span></button>
+        <button onClick={() => setPage('client', 'comptes-a-recevoir')}><b>◎</b><span>{t('Relancer un client', 'Remind customer')}</span></button>
+        <button className="photo-entry-action" onClick={() => setPage('fournisseur', 'saisie-photo')} data-testid="button-photo-entry"><b>▧</b><span>{t('Saisir une facture par photo', 'Enter an invoice from a photo')}</span></button>
       </div>
     </section>
-    <section className="activity"><div className="section-title"><h2>{t('Dernière activité', 'Recent activity')}</h2><button onClick={() => setPage('reports')}>{t('Voir tout', 'View all')}</button></div>{[...sales, ...expenses].slice(0, 5).map((x, i) => <div className="activity-row" key={x.id || i}><span className={`activity-mark ${x.montant ? 'out' : 'in'}`}>{x.montant ? '−' : '+'}</span><div><strong>{x.montant ? x.description : x.client?.nom || t('Vente comptant', 'Cash sale')}</strong><small>{dateOf(x.dateDepense || x.dateFacture)}</small></div><b>{money(x.montant || x.totalTTC, settings.currency)}</b></div>)}{sales.length + expenses.length === 0 && <Empty text={t('Votre journée commence ici.', 'Your day starts here.')} />}</section>
+    <section className="activity"><div className="section-title"><h2>{t('Dernière activité', 'Recent activity')}</h2><button onClick={() => setPage('client', 'rapports')}>{t('Voir tout', 'View all')}</button></div>{[...sales, ...expenses].slice(0, 5).map((x, i) => <div className="activity-row" key={x.id || i}><span className={`activity-mark ${x.montant ? 'out' : 'in'}`}>{x.montant ? '−' : '+'}</span><div><strong>{x.montant ? x.description : x.client?.nom || t('Vente comptant', 'Cash sale')}</strong><small>{dateOf(x.dateDepense || x.dateFacture)}</small></div><b>{money(x.montant || x.totalTTC, settings.currency)}</b></div>)}{sales.length + expenses.length === 0 && <Empty text={t('Votre journée commence ici.', 'Your day starts here.')} />}</section>
   </>;
 }
 function Metric({ label, value, tone }) { return <div className={`metric-card ${tone}`}><span>{label}</span><strong>{value}</strong></div>; }
 function Empty({ text, secondary }) { return <div className="empty-state"><strong>{text}</strong><span>{secondary || 'Ajoutez votre première opération pour la voir apparaître ici. / Add your first operation to see it here.'}</span></div>; }
 
 function Sales({ data, settings, t, write, reload, notify }) {
-  const [open, setOpen] = useState(false), [client, setClient] = useState(''), [search, setSearch] = useState(''), [items, setItems] = useState([{ description: '', quantite: 1, prixUnitaire: 0, produitId: '' }]), [paid, setPaid] = useState(0), [paymentMode, setPaymentMode] = useState('especes'), [numeroCheque, setNumeroCheque] = useState(''), [banqueCheque, setBanqueCheque] = useState(''), [newClient, setNewClient] = useState(false), [newName, setNewName] = useState(''), [newPhone, setNewPhone] = useState('');
+  const [open, setOpen] = useState(false), [client, setClient] = useState(''), [search, setSearch] = useState(''), [items, setItems] = useState([{ description: '', quantite: 1, prixUnitaire: 0, produitId: '' }]), [paid, setPaid] = useState(0), [paymentMode, setPaymentMode] = useState('especes'), [numeroCheque, setNumeroCheque] = useState(''), [banqueCheque, setBanqueCheque] = useState(''), [newClient, setNewClient] = useState(false), [newName, setNewName] = useState(''), [newPhone, setNewPhone] = useState(''), [newDelai, setNewDelai] = useState(30);
   const subtotal = items.reduce((s, i) => s + Number(i.quantite || 0) * Number(i.prixUnitaire || 0), 0);
   const updateItem = (index, changes) => setItems(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...changes } : item));
   const updateProduct = (index, value) => {
@@ -316,7 +324,7 @@ function Sales({ data, settings, t, write, reload, notify }) {
     e.preventDefault();
     if ((!client && !newName) || items.some(item => !item.description.trim() || Number(item.quantite) <= 0 || Number(item.prixUnitaire) < 0)) return;
     const result = await write('/factures/lite-sale', {
-      ...(client ? { clientId: Number(client) } : { newClient: { nom: newName, telephone: newPhone } }),
+      ...(client ? { clientId: Number(client) } : { newClient: { nom: newName, telephone: newPhone, delaiPaiement: Number(newDelai) || 30 } }),
       dateFacture: today(), dateEcheance: today(),
       paiement: Number(paid) > 0 ? { montant: Number(paid), modePaiement: paymentMode, datePaiement: today(), ...(paymentMode === 'cheque' ? { numeroCheque, banqueCheque } : {}) } : undefined,
       notes: 'Créée depuis ComptaOrion Lite',
@@ -326,18 +334,18 @@ function Sales({ data, settings, t, write, reload, notify }) {
     setOpen(false); setPaid(0); setNumeroCheque(''); setBanqueCheque(''); setItems([{ description: '', quantite: 1, prixUnitaire: 0, produitId: '' }]); reload();
   };
   const filtered = data.invoices.filter(i => !search || (i.client?.nom || '').toLowerCase().includes(search.toLowerCase())).slice(0, 6);
-  return <><PageHead eyebrow={t('Encaissement', 'Revenue')} title={t('Ventes', 'Sales')} action={<button className="primary" onClick={() => setOpen(true)}>+ {t('Nouvelle vente', 'New sale')}</button>}><p className="muted">{t('Une facture claire en moins de 30 secondes.', 'A clear invoice in under 30 seconds.')}</p></PageHead><div className="search-row"><input placeholder={t('Rechercher une vente ou un client', 'Search sales or customer')} value={search} onChange={e => setSearch(e.target.value)} /></div><section className="list-card">{filtered.map(i => <div className="invoice-row" key={i.id}><div><strong>{i.client?.nom || t('Client comptant', 'Cash customer')}</strong><small>{i.numeroFacture || `#${i.id}`} · {dateOf(i.dateFacture)}</small></div><div className="align-right"><b>{money(i.totalTTC, settings.currency)}</b><span className={`status ${i.statut}`}>{i.statut}</span></div></div>)}{!filtered.length && <Empty text={t('Aucune vente récente.', 'No recent sales.')} secondary={t('Créez une vente pour commencer.', 'Create a sale to get started.')} />}</section>{open && <Modal title={t('Nouvelle vente', 'New sale')} onClose={() => setOpen(false)}><form className="lite-form" onSubmit={submit}>{!newClient ? <><label>{t('Client', 'Customer')}<select value={client} onChange={e => setClient(e.target.value)} required><option value="">{t('Choisir un client', 'Choose a customer')}</option>{data.clients.map(c => <option key={c.id} value={c.id}>{c.nom}</option>)}</select></label><button type="button" className="text-button" onClick={() => setNewClient(true)}>+ {t('Créer un client sans quitter la vente', 'Create a customer without leaving this sale')}</button></> : <><label>{t('Nom du nouveau client', 'New customer name')}<input required value={newName} onChange={e => setNewName(e.target.value)} /></label><label>{t('Téléphone WhatsApp', 'WhatsApp phone')}<input required value={newPhone} onChange={e => setNewPhone(e.target.value)} /></label><button type="button" className="text-button" onClick={() => setNewClient(false)}>{t('Choisir un client existant', 'Choose an existing customer')}</button></>}<div className="sale-items"><div className="sale-items-head"><strong>{t('Articles', 'Items')}</strong><span>{items.length}</span></div>{items.map((item, index) => <fieldset className="sale-item" key={index}><div className="sale-item-title"><strong>{t('Article', 'Item')} {index + 1}</strong>{items.length > 1 && <button type="button" className="remove-item" onClick={() => removeItem(index)} aria-label={t(`Supprimer l’article ${index + 1}`, `Remove item ${index + 1}`)}>×</button>}</div><label>{t('Prestation (facultatif)', 'Service (optional)')}<select value={item.produitId} onChange={e => updateProduct(index, e.target.value)}><option value="">{t('Article libre', 'Free-text item')}</option>{data.products.map(p => <option key={p.id} value={p.id}>{p.nom} · {money(p.prixVente, settings.currency)}</option>)}</select></label><label>{t('Description', 'Description')}<input required value={item.description} onChange={e => updateItem(index, { description: e.target.value })} placeholder={t('Ex. Consultation en gestion', 'E.g. Management consulting')} /></label><div className="item-numbers"><label>{t('Quantité', 'Qty')}<input type="number" min="0.01" step="0.01" required value={item.quantite} onChange={e => updateItem(index, { quantite: e.target.value })} /></label><label>{t('Prix unitaire', 'Unit price')}<input type="number" min="0" step="0.01" required value={item.prixUnitaire} onChange={e => updateItem(index, { prixUnitaire: e.target.value })} /></label><div className="line-subtotal"><span>{t('Sous-total', 'Subtotal')}</span><b>{money(Number(item.quantite || 0) * Number(item.prixUnitaire || 0), settings.currency)}</b></div></div></fieldset>)}<button type="button" className="outline add-item" onClick={addItem}>+ {t('Ajouter un article', 'Add item')}</button></div><label>{t('Paiement reçu maintenant', 'Payment received now')}<input type="number" min="0" step="0.01" value={paid} onChange={e => setPaid(e.target.value)} /></label><div className="form-total"><span>{t('Sous-total — total final calculé par le serveur', 'Subtotal — final total calculated by server')}</span><b>{money(subtotal, settings.currency)}</b></div><button className="primary wide" type="submit">{t('Enregistrer la vente', 'Save sale')}</button></form></Modal>}</>;
+  return <><PageHead eyebrow={t('Facturation', 'Invoicing')} title={t('Factures', 'Invoices')} action={<button className="primary" onClick={() => setOpen(true)}>+ {t('Nouvelle facture', 'New invoice')}</button>}><p className="muted">{t('Une facture claire en moins de 30 secondes.', 'A clear invoice in under 30 seconds.')}</p></PageHead><div className="search-row"><input placeholder={t('Rechercher une facture ou un client', 'Search invoices or customer')} value={search} onChange={e => setSearch(e.target.value)} /></div><section className="list-card">{filtered.map(i => <div className="invoice-row" key={i.id}><div><strong>{i.client?.nom || t('Client comptant', 'Cash customer')}</strong><small>{i.numeroFacture || `#${i.id}`} · {dateOf(i.dateFacture)}</small></div><div className="align-right"><b>{money(i.totalTTC, settings.currency)}</b><span className={`status ${i.statut}`}>{i.statut}</span></div></div>)}{!filtered.length && <Empty text={t('Aucune facture récente.', 'No recent invoices.')} secondary={t('Créez une facture pour commencer.', 'Create an invoice to get started.')} />}</section>{open && <Modal title={t('Nouvelle facture', 'New invoice')} onClose={() => setOpen(false)}><form className="lite-form" onSubmit={submit}>{!newClient ? <><label>{t('Client', 'Customer')}<select value={client} onChange={e => setClient(e.target.value)} required><option value="">{t('Choisir un client', 'Choose a customer')}</option>{data.clients.map(c => <option key={c.id} value={c.id}>{c.nom}</option>)}</select></label><button type="button" className="text-button" onClick={() => setNewClient(true)}>+ {t('Créer un client sans quitter la facture', 'Create a customer without leaving this invoice')}</button></> : <><label>{t('Nom du nouveau client', 'New customer name')}<input required value={newName} onChange={e => setNewName(e.target.value)} /></label><label>{t('Téléphone WhatsApp', 'WhatsApp phone')}<input required value={newPhone} onChange={e => setNewPhone(e.target.value)} /></label><label>{t('Termes de paiement (jours)', 'Payment terms (days)')}<input type="number" min="0" value={newDelai} onChange={e => setNewDelai(e.target.value)} /></label><button type="button" className="text-button" onClick={() => setNewClient(false)}>{t('Choisir un client existant', 'Choose an existing customer')}</button></>}<div className="sale-items"><div className="sale-items-head"><strong>{t('Articles', 'Items')}</strong><span>{items.length}</span></div>{items.map((item, index) => <fieldset className="sale-item" key={index}><div className="sale-item-title"><strong>{t('Article', 'Item')} {index + 1}</strong>{items.length > 1 && <button type="button" className="remove-item" onClick={() => removeItem(index)} aria-label={t(`Supprimer l’article ${index + 1}`, `Remove item ${index + 1}`)}>×</button>}</div><label>{t('Prestation (facultatif)', 'Service (optional)')}<select value={item.produitId} onChange={e => updateProduct(index, e.target.value)}><option value="">{t('Article libre', 'Free-text item')}</option>{data.products.map(p => <option key={p.id} value={p.id}>{p.nom} · {money(p.prixVente, settings.currency)}</option>)}</select></label><label>{t('Description', 'Description')}<input required value={item.description} onChange={e => updateItem(index, { description: e.target.value })} placeholder={t('Ex. Consultation en gestion', 'E.g. Management consulting')} /></label><div className="item-numbers"><label>{t('Quantité', 'Qty')}<input type="number" min="0.01" step="0.01" required value={item.quantite} onChange={e => updateItem(index, { quantite: e.target.value })} /></label><label>{t('Prix unitaire', 'Unit price')}<input type="number" min="0" step="0.01" required value={item.prixUnitaire} onChange={e => updateItem(index, { prixUnitaire: e.target.value })} /></label><div className="line-subtotal"><span>{t('Sous-total', 'Subtotal')}</span><b>{money(Number(item.quantite || 0) * Number(item.prixUnitaire || 0), settings.currency)}</b></div></div></fieldset>)}<button type="button" className="outline add-item" onClick={addItem}>+ {t('Ajouter un article', 'Add item')}</button></div><label>{t('Paiement reçu maintenant', 'Payment received now')}<input type="number" min="0" step="0.01" value={paid} onChange={e => setPaid(e.target.value)} /></label><label>{t('Mode de paiement', 'Payment method')}<select value={paymentMode} onChange={e => setPaymentMode(e.target.value)}><option value="especes">{t('Espèces', 'Cash')}</option><option value="virement">{t('Virement', 'Bank transfer')}</option><option value="mobile_money">{t('Mobile money (TMoney / Flooz)', 'Mobile money')}</option><option value="carte_bancaire">{t('Carte bancaire', 'Bank card')}</option><option value="cheque">{t('Chèque', 'Cheque')}</option></select></label>{paymentMode === 'cheque' && <><label>{t('Numéro du chèque', 'Cheque number')}<input required value={numeroCheque} onChange={e => setNumeroCheque(e.target.value)} /></label><label>{t('Banque du chèque', 'Cheque bank')}<input value={banqueCheque} onChange={e => setBanqueCheque(e.target.value)} /></label></>}<div className="form-total"><span>{t('Sous-total — total final calculé par le serveur', 'Subtotal — final total calculated by server')}</span><b>{money(subtotal, settings.currency)}</b></div><button className="primary wide" type="submit">{t('Enregistrer la facture', 'Save invoice')}</button></form></Modal>}</>;
 }
 
 function Debts({ data, settings, t, write, reload }) {
-  const [open, setOpen] = useState(null), [q, setQ] = useState(''), [amount, setAmount] = useState(''), [analysis, setAnalysis] = useState(null), [cq, setCq] = useState('');
+  const [open, setOpen] = useState(null), [q, setQ] = useState(''), [amount, setAmount] = useState(''), [analysis, setAnalysis] = useState(null), [cq, setCq] = useState(''), [paymentMode, setPaymentMode] = useState('mobile_money'), [numeroCheque, setNumeroCheque] = useState(''), [banqueCheque, setBanqueCheque] = useState('');
   const analyzable = (i) => { const id = i.clientId || i.client?.id; const c = data.clients.find(x => Number(x.id) === Number(id)); return c ? { id: c.id, nom: c.nom } : null; };
   const debts = data.invoices.filter(i => Number(i.soldeRestant) > 0 && (!q || (i.client?.nom || '').toLowerCase().includes(q.toLowerCase())));
   const remind = (i) => { const matched = data.clients.find(c => Number(c.id) === Number(i.clientId)); const phone = (i.client?.telephone || matched?.telephone || '').replace(/\D/g, ''); if (!phone) { window.alert(t('Ce client n’a pas de numéro WhatsApp enregistré.', 'This customer has no WhatsApp number saved.')); return; } const text = encodeURIComponent(t(`Bonjour ${i.client?.nom || matched?.nom || ''}, il reste ${money(i.soldeRestant, settings.currency)} à régler pour la facture ${i.numeroFacture || ''}. Merci.`, `Hello ${i.client?.nom || matched?.nom || ''}, ${money(i.soldeRestant, settings.currency)} remains due for invoice ${i.numeroFacture || ''}. Thank you.`)); window.open(`https://wa.me/${phone}?text=${text}`, '_blank'); };
-  const pay = async (e) => { e.preventDefault(); const result = await write(`/factures/${open.id}/paiement`, { montant: Number(amount), modePaiement: 'mobile_money', datePaiement: today() }); if (result?.failed) return; setOpen(null); setAmount(''); reload(); };
-  return <><PageHead eyebrow={t('À recevoir', 'Money due')} title={t('Clients & dettes', 'Customers & debts')} action={<button className="primary" onClick={() => setOpen('new')}>+ {t('Nouveau client', 'New customer')}</button>}><p className="muted">{t('Relancez avec tact, encaissez plus vite.', 'Remind with care, collect faster.')}</p></PageHead><div className="search-row"><input value={q} onChange={e => setQ(e.target.value)} placeholder={t('Nom du client', 'Customer name')} /></div><section className="list-card client-analysis"><div className="section-title"><h2>{t('Analyse des paiements par client', 'Payment analysis by customer')}</h2><span>{data.clients.length} {t('clients chargés', 'loaded customers')}</span></div><div className="search-row"><input value={cq} onChange={e => setCq(e.target.value)} placeholder={t('Rechercher un client à analyser', 'Search a customer to analyze')} aria-label={t('Rechercher un client à analyser', 'Search a customer to analyze')} /></div>{data.clients.filter(c => !cq || (c.nom || '').toLowerCase().includes(cq.toLowerCase())).slice(0, 8).map(c => <div className="debt-row" key={c.id}><div className="avatar small">{(c.nom || '?').slice(0, 1)}</div><div className="grow"><strong>{c.nom}</strong></div><button className="outline" onClick={() => setAnalysis({ id: c.id, nom: c.nom })}>{t('Analyser', 'Analyze')}</button></div>)}{!data.clients.length && <Empty text={t('Aucun client chargé.', 'No loaded customers.')} />}{data.clients.length > 0 && !data.clients.some(c => !cq || (c.nom || '').toLowerCase().includes(cq.toLowerCase())) && <Empty text={t('Aucun client trouvé.', 'No customer found.')} secondary={t('Seuls les clients chargés sont proposés.', 'Only loaded customers are offered.')} />}</section><section className="list-card" style={{ marginTop: 16 }}>{debts.map(i => <div className="debt-row" key={i.id}><div className="avatar small">{(i.client?.nom || '?').slice(0, 1)}</div><div className="grow"><strong>{i.client?.nom || t('Client inconnu', 'Unknown customer')}</strong><small>{i.numeroFacture} · {t('Reste à payer', 'Remaining')}</small></div><b className="debt-amount">{money(i.soldeRestant, settings.currency)}</b><button className="text-button" onClick={() => remind(i)}>{t('WhatsApp', 'WhatsApp')}</button>{analyzable(i) && !i.pendingSync && <button className="text-button" onClick={() => setAnalysis(analyzable(i))}>{t('Analyse', 'Analysis')}</button>}<button className="outline" onClick={() => setOpen(i)}>{t('Paiement', 'Payment')}</button></div>)}{!debts.length && <Empty text={t('Aucune dette en cours.', 'No outstanding debt.')} />}</section>{open && open !== 'new' && <Modal title={t('Enregistrer un paiement', 'Record payment')} onClose={() => setOpen(null)}><form className="lite-form" onSubmit={pay}><p>{open.client?.nom} · {money(open.soldeRestant, settings.currency)}</p><label>{t('Montant reçu', 'Amount received')}<input autoFocus type="number" min="1" max={open.soldeRestant} value={amount} onChange={e => setAmount(e.target.value)} required /></label><button className="primary wide">{t('Confirmer', 'Confirm')}</button></form></Modal>}{analysis && <PaymentAnalysis client={analysis} t={t} settings={settings} onClose={() => setAnalysis(null)} />}{open === 'new' && <CustomerModal onClose={() => setOpen(null)} write={write} reload={reload} t={t} />}</>;
+  const pay = async (e) => { e.preventDefault(); const result = await write(`/factures/${open.id}/paiement`, { montant: Number(amount), modePaiement: paymentMode, datePaiement: today(), ...(paymentMode === 'cheque' ? { numeroCheque, banqueCheque } : {}) }); if (result?.failed) return; setOpen(null); setAmount(''); setNumeroCheque(''); setBanqueCheque(''); reload(); };
+  return <><PageHead eyebrow={t('À recevoir', 'Money due')} title={t('Comptes à recevoir', 'Accounts receivable')} action={<button className="primary" onClick={() => setOpen('new')}>+ {t('Nouveau client', 'New customer')}</button>}><p className="muted">{t('Relancez avec tact, encaissez plus vite.', 'Remind with care, collect faster.')}</p></PageHead><div className="search-row"><input value={q} onChange={e => setQ(e.target.value)} placeholder={t('Nom du client', 'Customer name')} /></div><section className="list-card client-analysis"><div className="section-title"><h2>{t('Analyse des paiements par client', 'Payment analysis by customer')}</h2><span>{data.clients.length} {t('clients chargés', 'loaded customers')}</span></div><div className="search-row"><input value={cq} onChange={e => setCq(e.target.value)} placeholder={t('Rechercher un client à analyser', 'Search a customer to analyze')} aria-label={t('Rechercher un client à analyser', 'Search a customer to analyze')} /></div>{data.clients.filter(c => !cq || (c.nom || '').toLowerCase().includes(cq.toLowerCase())).slice(0, 8).map(c => <div className="debt-row" key={c.id}><div className="avatar small">{(c.nom || '?').slice(0, 1)}</div><div className="grow"><strong>{c.nom}</strong></div><button className="outline" onClick={() => setAnalysis({ id: c.id, nom: c.nom })}>{t('Analyser', 'Analyze')}</button></div>)}{!data.clients.length && <Empty text={t('Aucun client chargé.', 'No loaded customers.')} />}{data.clients.length > 0 && !data.clients.some(c => !cq || (c.nom || '').toLowerCase().includes(cq.toLowerCase())) && <Empty text={t('Aucun client trouvé.', 'No customer found.')} secondary={t('Seuls les clients chargés sont proposés.', 'Only loaded customers are offered.')} />}</section><section className="list-card" style={{ marginTop: 16 }}>{debts.map(i => <div className="debt-row" key={i.id}><div className="avatar small">{(i.client?.nom || '?').slice(0, 1)}</div><div className="grow"><strong>{i.client?.nom || t('Client inconnu', 'Unknown customer')}</strong><small>{i.numeroFacture} · {t('Reste à payer', 'Remaining')}</small></div><b className="debt-amount">{money(i.soldeRestant, settings.currency)}</b><button className="text-button" onClick={() => remind(i)}>{t('WhatsApp', 'WhatsApp')}</button>{analyzable(i) && !i.pendingSync && <button className="text-button" onClick={() => setAnalysis(analyzable(i))}>{t('Analyse', 'Analysis')}</button>}<button className="outline" onClick={() => setOpen(i)}>{t('Paiement', 'Payment')}</button></div>)}{!debts.length && <Empty text={t('Aucun compte à recevoir en cours.', 'No outstanding receivable.')} />}</section>{open && open !== 'new' && <Modal title={t('Enregistrer un paiement', 'Record payment')} onClose={() => setOpen(null)}><form className="lite-form" onSubmit={pay}><p>{open.client?.nom} · {money(open.soldeRestant, settings.currency)}</p><label>{t('Montant reçu', 'Amount received')}<input autoFocus type="number" min="1" max={open.soldeRestant} value={amount} onChange={e => setAmount(e.target.value)} required /></label><label>{t('Mode de paiement', 'Payment method')}<select value={paymentMode} onChange={e => setPaymentMode(e.target.value)}><option value="especes">{t('Espèces', 'Cash')}</option><option value="virement">{t('Virement', 'Bank transfer')}</option><option value="mobile_money">{t('Mobile money (TMoney / Flooz)', 'Mobile money')}</option><option value="carte_bancaire">{t('Carte bancaire', 'Bank card')}</option><option value="cheque">{t('Chèque', 'Cheque')}</option></select></label>{paymentMode === 'cheque' && <><label>{t('Numéro du chèque', 'Cheque number')}<input required value={numeroCheque} onChange={e => setNumeroCheque(e.target.value)} /></label><label>{t('Banque du chèque', 'Cheque bank')}<input value={banqueCheque} onChange={e => setBanqueCheque(e.target.value)} /></label></>}<button className="primary wide">{t('Confirmer', 'Confirm')}</button></form></Modal>}{analysis && <PaymentAnalysis client={analysis} t={t} settings={settings} onClose={() => setAnalysis(null)} />}{open === 'new' && <CustomerModal onClose={() => setOpen(null)} write={write} reload={reload} t={t} />}</>;
 }
-function CustomerModal({ onClose, write, reload, t }) { const [name, setName] = useState(''), [phone, setPhone] = useState(''); const submit = async e => { e.preventDefault(); const result = await write('/clients', { nom: name, telephone: phone, type: 'particulier' }); if (result?.failed) return; onClose(); reload(); }; return <Modal title={t('Nouveau client', 'New customer')} onClose={onClose}><form className="lite-form" onSubmit={submit}><label>{t('Nom complet', 'Full name')}<input autoFocus required value={name} onChange={e => setName(e.target.value)} /></label><label>{t('Téléphone WhatsApp', 'WhatsApp phone')}<input required value={phone} onChange={e => setPhone(e.target.value)} placeholder="+225 07 00 00 00 00" /></label><button className="primary wide">{t('Créer le client', 'Create customer')}</button></form></Modal>; }
+function CustomerModal({ onClose, write, reload, t }) { const [name, setName] = useState(''), [phone, setPhone] = useState(''), [email, setEmail] = useState(''), [adresse, setAdresse] = useState(''), [ville, setVille] = useState(''), [delai, setDelai] = useState(30); const submit = async e => { e.preventDefault(); const result = await write('/clients', { nom: name, telephone: phone, type: 'particulier', email: email || undefined, adresse: adresse || undefined, ville: ville || undefined, delaiPaiement: Number(delai) || 30 }); if (result?.failed) return; onClose(); reload(); }; return <Modal title={t('Nouveau client', 'New customer')} onClose={onClose}><form className="lite-form" onSubmit={submit}><label>{t('Nom complet', 'Full name')}<input autoFocus required value={name} onChange={e => setName(e.target.value)} /></label><label>{t('Téléphone WhatsApp', 'WhatsApp phone')}<input required value={phone} onChange={e => setPhone(e.target.value)} placeholder="+225 07 00 00 00 00" /></label><label>{t('Courriel (facultatif)', 'Email (optional)')}<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label><label>{t('Adresse (facultatif)', 'Address (optional)')}<input value={adresse} onChange={e => setAdresse(e.target.value)} /></label><label>{t('Ville (facultatif)', 'City (optional)')}<input value={ville} onChange={e => setVille(e.target.value)} /></label><label>{t('Termes de paiement (jours)', 'Payment terms (days)')}<input type="number" min="0" value={delai} onChange={e => setDelai(e.target.value)} /></label><button className="primary wide">{t('Créer le client', 'Create customer')}</button></form></Modal>; }
 function Expenses({ data, settings, t, write, reload }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ montant: '', description: '', modePaiement: 'especes' });
@@ -447,17 +455,391 @@ function EmployeesSection({ t }) {
 }
 function Prestations({ data, settings, t, write, reload }) { const [open, setOpen] = useState(false), [form, setForm] = useState({ nom: '', reference: '', prixVente: '' }); const create = async e => { e.preventDefault(); const result = await write('/produits', { nom: form.nom, reference: form.reference || undefined, prixVente: Number(form.prixVente) }); if (result?.failed) return; setOpen(false); setForm({ nom: '', reference: '', prixVente: '' }); reload(); }; const remove = async (id) => { try { await api.delete(`/produits/${id}`); reload(); } catch (err) { setOpen(false); } }; return <><PageHead eyebrow={t('Catalogue', 'Catalog')} title={t('Prestations', 'Services')} action={<button className="primary" onClick={() => setOpen(true)}>+ {t('Nouvelle prestation', 'New service')}</button>}><p className="muted">{t('Vos prestations facturables, avec leur tarif. Aucun stock : Lite est réservé aux services.', 'Your billable services, with their rates. No inventory: Lite is for services only.')}</p></PageHead><section className="list-card">{data.products.map(p => { return <div className="stock-row" key={p.id}><div><strong>{p.nom}</strong><small>{p.reference || t('Sans référence', 'No reference')} · {money(p.prixVente, settings.currency)}</small></div><button className="outline" onClick={() => remove(p.id)}>{t('Supprimer', 'Delete')}</button></div>; })}{!data.products.length && <Empty text={t('Ajoutez votre première prestation.', 'Add your first service.')} />}</section>{open && <Modal title={t('Nouvelle prestation', 'New service')} onClose={() => setOpen(false)}><form className="lite-form" onSubmit={create}><label>{t('Nom', 'Name')}<input autoFocus required value={form.nom} onChange={e => setForm({ ...form, nom: e.target.value })} /></label><label>{t('Référence (facultatif)', 'Reference (optional)')}<input value={form.reference} onChange={e => setForm({ ...form, reference: e.target.value })} /></label><label>{t('Tarif', 'Rate')}<input type="number" min="0" value={form.prixVente} onChange={e => setForm({ ...form, prixVente: e.target.value })} /></label><button className="primary wide">{t('Créer la prestation', 'Create service')}</button></form></Modal>}</>; }
 
-function Settings({ settings, saveSettings, t, logout, installPrompt }) {
+// Barre d'onglets d'un module (restructuration Lite, 3 déc. 2026, Cap).
+function Tabs({ tabs, active, onChange }) {
+  return <div className="module-tabs" role="tablist">{tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={active === id} className={active === id ? 'active' : ''} onClick={() => onChange(id)}>{label}</button>)}</div>;
+}
+
+// Module Client (restructuration Lite, 3 déc. 2026) : les fonctionnalités
+// client sont des onglets, Prestation est un sous-module (onglet).
+// Vocabulaire : « compte à recevoir », jamais « dette » côté client.
+function ClientModule({ initialTab, data, rawData, settings, t, write, reload, notify }) {
+  const [tab, setTab] = useState(initialTab || 'clients');
+  const tabs = [
+    ['clients', t('Clients', 'Customers')],
+    ['factures', t('Factures', 'Invoices')],
+    ['comptes-a-recevoir', t('Comptes à recevoir', 'Accounts receivable')],
+    ['prestations', t('Prestations', 'Services')],
+    ['compte-client', t('Compte client', 'Customer account')],
+    ['recus', t('Reçus', 'Receipts')],
+    ['rapports', t('Rapports', 'Reports')]
+  ];
+  return <><PageHead eyebrow={t('Clients & ventes', 'Customers & sales')} title={t('Client', 'Customer')}><p className="muted">{t('Vos clients, leurs factures et ce qu’ils vous doivent.', 'Your customers, their invoices and what they owe you.')}</p></PageHead><Tabs tabs={tabs} active={tab} onChange={setTab} />
+    {tab === 'clients' && <ClientsList data={rawData} settings={settings} t={t} write={write} reload={reload} />}
+    {tab === 'factures' && <Sales data={data} settings={settings} t={t} write={write} reload={reload} notify={notify} />}
+    {tab === 'comptes-a-recevoir' && <Debts data={rawData} settings={settings} t={t} write={write} reload={reload} />}
+    {tab === 'prestations' && <Prestations data={data} settings={settings} t={t} write={write} reload={reload} />}
+    {tab === 'compte-client' && <AccountingAccountsPage clients={rawData.clients} invoices={rawData.invoices} settings={settings} t={t} onChanged={reload} />}
+    {tab === 'recus' && <LiteReports data={data} settings={settings} t={t} />}
+    {tab === 'rapports' && <ClientReports settings={settings} t={t} />}
+  </>;
+}
+
+function ClientsList({ data, settings, t, write, reload }) {
+  const [open, setOpen] = useState(false), [q, setQ] = useState('');
+  const soldeParClient = useMemo(() => {
+    const map = {};
+    data.invoices.forEach(i => { const id = i.clientId || i.client?.id; if (id) map[id] = (map[id] || 0) + Number(i.soldeRestant || 0); });
+    return map;
+  }, [data.invoices]);
+  const clients = data.clients.filter(c => !q || (c.nom || '').toLowerCase().includes(q.toLowerCase()));
+  return <><div className="search-row"><input value={q} onChange={e => setQ(e.target.value)} placeholder={t('Rechercher un client', 'Search a customer')} /><button className="primary" onClick={() => setOpen(true)}>+ {t('Nouveau client', 'New customer')}</button></div><section className="list-card">{clients.map(c => <div className="debt-row" key={c.id}><div className="avatar small">{(c.nom || '?').slice(0, 1)}</div><div className="grow"><strong>{c.nom}</strong><small>{[c.telephone, c.email, c.ville].filter(Boolean).join(' · ')}</small></div><div className="align-right"><b>{money(soldeParClient[c.id] || 0, settings.currency)}</b><small>{t('à recevoir', 'receivable')}</small></div><span className="muted">{t('Délai', 'Terms')} : {c.delaiPaiement ?? 30} {t('j', 'd')}</span></div>)}{!clients.length && <Empty text={t('Aucun client.', 'No customers.')} />}</section>{open && <CustomerModal onClose={() => setOpen(false)} write={write} reload={reload} t={t} />}</>;
+}
+
+// Rapports client : relevé du solde dû par client (endpoint existant
+// GET /api/clients/comptes-a-recevoir).
+function ClientReports({ settings, t }) {
+  const [report, setReport] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    api.get('/clients/comptes-a-recevoir').then((r) => { if (active) { setReport(r.data || r); setLoading(false); } }).catch((e) => { if (active) { setError(e.message || 'Erreur'); setLoading(false); } });
+    return () => { active = false; };
+  }, []);
+  if (loading) return <p className="muted">{t('Chargement du relevé…', 'Loading statement…')}</p>;
+  if (error) return <div className="lite-error">{error}</div>;
+  const resume = report?.resume || {};
+  const clients = report?.clients || [];
+  return <><section className="metric-grid"><Metric label={t('Total à recevoir', 'Total receivable')} value={money(resume.totalGeneral || 0, settings.currency)} tone="coral" /><Metric label={t('En retard', 'Overdue')} value={money(resume.totalEnRetard || 0, settings.currency)} tone="ink" /><Metric label={t('0–30 jours', '0–30 days')} value={money(resume.total0a30 || 0, settings.currency)} tone="sand" /><Metric label={t('31–60 jours', '31–60 days')} value={money(resume.total31a60 || 0, settings.currency)} tone="mint" /><Metric label={t('61–90 jours', '61–90 days')} value={money(resume.total61a90 || 0, settings.currency)} tone="sand" /><Metric label={t('+90 jours', '90+ days')} value={money(resume.totalPlus90 || 0, settings.currency)} tone="ink" /></section><section className="list-card" style={{ marginTop: 16 }}>{clients.map(c => <div className="debt-row" key={c.id}><div className="avatar small">{(c.nom || '?').slice(0, 1)}</div><div className="grow"><strong>{c.nom}</strong><small>{c.telephone || ''}</small></div><div className="align-right"><b>{money(c.totalDu || 0, settings.currency)}</b><small>{c.enRetard > 0 ? `${t('dont', 'incl.')} ${money(c.enRetard, settings.currency)} ${t('en retard', 'overdue')}` : t('à jour', 'up to date')}</small></div></div>)}{!clients.length && <Empty text={t('Aucun solde dû.', 'No balance due.')} />}</section></>;
+}
+
+// Module Fournisseur (restructuration Lite, 3 déc. 2026) : le décaissement
+// (payer le fournisseur) est une fonctionnalité du Fournisseur, pas de la
+// Trésorerie. La saisie par photo est une fonctionnalité ici, pas un module.
+function FournisseurModule({ initialTab, data, settings, t, write, reload, notify, goTo }) {
+  const [tab, setTab] = useState(initialTab || 'fournisseurs');
+  const [fournisseurs, setFournisseurs] = useState([]);
+  const [factures, setFactures] = useState([]);
+  const [selectedFacture, setSelectedFacture] = useState(null);
+  const loadFournisseurs = useCallback(async () => {
+    const r = await api.get('/fournisseurs', { limit: 100 });
+    setFournisseurs(r.data || r || []);
+  }, []);
+  const loadFactures = useCallback(async () => {
+    const r = await api.get('/achats/factures', { limit: 100 });
+    setFactures(r.data || r || []);
+  }, []);
+  useEffect(() => { loadFournisseurs(); loadFactures(); }, [loadFournisseurs, loadFactures]);
+  const tabs = [
+    ['fournisseurs', t('Fournisseurs', 'Suppliers')],
+    ['factures', t('Factures', 'Invoices')],
+    ['decaissements', t('Décaissements', 'Payments')],
+    ['releves', t('Relevés', 'Statements')],
+    ['saisie-photo', t('Saisie par photo', 'Photo entry')]
+  ];
+  const payerFacture = (f) => { setSelectedFacture(f); setTab('decaissements'); };
+  return <><PageHead eyebrow={t('Achats & fournisseurs', 'Purchases & suppliers')} title={t('Fournisseur', 'Supplier')}><p className="muted">{t('Vos fournisseurs, leurs factures et vos paiements.', 'Your suppliers, their invoices and your payments.')}</p></PageHead><Tabs tabs={tabs} active={tab} onChange={setTab} />
+    {tab === 'fournisseurs' && <FournisseursList fournisseurs={fournisseurs} settings={settings} t={t} reload={loadFournisseurs} notify={notify} />}
+    {tab === 'factures' && <FacturesFournisseur factures={factures} fournisseurs={fournisseurs} settings={settings} t={t} reload={loadFactures} notify={notify} onPayer={payerFacture} />}
+    {tab === 'decaissements' && <Decaissements factures={factures} selectedFacture={selectedFacture} onSelected={setSelectedFacture} settings={settings} t={t} reload={loadFactures} notify={notify} />}
+    {tab === 'releves' && <RelevesFournisseur fournisseurs={fournisseurs} settings={settings} t={t} notify={notify} />}
+    {tab === 'saisie-photo' && <AiAssistant settings={settings} t={t} notify={notify} reload={reload} setPage={(p) => goTo && goTo(p)} />}
+  </>;
+}
+
+function FournisseursList({ fournisseurs, settings, t, reload, notify }) {
+  const [open, setOpen] = useState(false), [q, setQ] = useState('');
+  const [form, setForm] = useState({ raisonSociale: '', contactPrincipal: '', email: '', telephone: '', adresse: '', categorie: '', delaiPaiement: 30 });
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/fournisseurs', { ...form, delaiPaiement: Number(form.delaiPaiement) || 30 });
+      notify(t('Fournisseur créé', 'Supplier created'));
+      setOpen(false); setForm({ raisonSociale: '', contactPrincipal: '', email: '', telephone: '', adresse: '', categorie: '', delaiPaiement: 30 });
+      reload();
+    } catch (err) { notify(err.message || t('Erreur', 'Error')); }
+  };
+  const list = fournisseurs.filter(f => !q || (f.raisonSociale || '').toLowerCase().includes(q.toLowerCase()));
+  return <><div className="search-row"><input value={q} onChange={e => setQ(e.target.value)} placeholder={t('Rechercher un fournisseur', 'Search a supplier')} /><button className="primary" onClick={() => setOpen(true)}>+ {t('Nouveau fournisseur', 'New supplier')}</button></div><section className="list-card">{list.map(f => <div className="debt-row" key={f.id}><div className="avatar small">{(f.raisonSociale || '?').slice(0, 1)}</div><div className="grow"><strong>{f.raisonSociale}</strong><small>{[f.telephone, f.email, f.categorie].filter(Boolean).join(' · ')}</small></div><div className="align-right"><b>{money(f.soldeDu || 0, settings.currency)}</b><small>{t('à payer', 'payable')}</small></div><span className="muted">{t('Délai', 'Terms')} : {f.delaiPaiement ?? 30} {t('j', 'd')}</span></div>)}{!list.length && <Empty text={t('Aucun fournisseur.', 'No suppliers.')} />}</section>{open && <Modal title={t('Nouveau fournisseur', 'New supplier')} onClose={() => setOpen(false)}><form className="lite-form" onSubmit={submit}><label>{t('Raison sociale', 'Company name')}<input autoFocus required value={form.raisonSociale} onChange={e => setForm({ ...form, raisonSociale: e.target.value })} /></label><label>{t('Contact principal', 'Main contact')}<input value={form.contactPrincipal} onChange={e => setForm({ ...form, contactPrincipal: e.target.value })} /></label><label>{t('Téléphone', 'Phone')}<input value={form.telephone} onChange={e => setForm({ ...form, telephone: e.target.value })} /></label><label>{t('Courriel (facultatif)', 'Email (optional)')}<input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></label><label>{t('Adresse (facultatif)', 'Address (optional)')}<input value={form.adresse} onChange={e => setForm({ ...form, adresse: e.target.value })} /></label><label>{t('Catégorie (facultatif)', 'Category (optional)')}<input value={form.categorie} onChange={e => setForm({ ...form, categorie: e.target.value })} /></label><label>{t('Termes de paiement (jours)', 'Payment terms (days)')}<input type="number" min="0" value={form.delaiPaiement} onChange={e => setForm({ ...form, delaiPaiement: e.target.value })} /></label><button className="primary wide">{t('Créer le fournisseur', 'Create supplier')}</button></form></Modal>}</>;
+}
+
+function FacturesFournisseur({ factures, fournisseurs, settings, t, reload, notify, onPayer }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ fournisseurId: '', numeroFactureFournisseur: '', dateFacture: today(), dateEcheance: today(), notes: '' });
+  const [items, setItems] = useState([{ description: '', quantite: 1, prixUnitaire: 0 }]);
+  const updateItem = (index, changes) => setItems(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...changes } : item));
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!form.fournisseurId || items.some(i => !i.description.trim() || Number(i.quantite) <= 0 || Number(i.prixUnitaire) < 0)) return;
+    try {
+      await api.post('/achats/factures', { fournisseurId: Number(form.fournisseurId), numeroFactureFournisseur: form.numeroFactureFournisseur || undefined, dateFacture: form.dateFacture, dateEcheance: form.dateEcheance, notes: form.notes || undefined, items: items.map(i => ({ description: i.description, quantite: Number(i.quantite), prixUnitaire: Number(i.prixUnitaire), remise: 0 })) });
+      notify(t('Facture fournisseur créée', 'Supplier invoice created'));
+      setOpen(false); setItems([{ description: '', quantite: 1, prixUnitaire: 0 }]); reload();
+    } catch (err) { notify(err.message || t('Erreur', 'Error')); }
+  };
+  const valider = async (f) => {
+    try { await api.put(`/achats/factures/${f.facture.id}/valider`, {}); notify(t('Facture validée', 'Invoice validated')); reload(); } catch (err) { notify(err.message || t('Erreur', 'Error')); }
+  };
+  return <><div className="search-row"><button className="primary" onClick={() => setOpen(true)}>+ {t('Nouvelle facture fournisseur', 'New supplier invoice')}</button></div><section className="list-card">{factures.map(({ facture: f, fournisseur }) => <div className="invoice-row" key={f.id}><div><strong>{fournisseur?.raisonSociale || t('Fournisseur inconnu', 'Unknown supplier')}</strong><small>{f.numeroFacture} · {dateOf(f.dateFacture)}</small></div><div className="align-right"><b>{money(f.totalTTC, settings.currency)}</b><span className={`status ${f.statut}`}>{f.statut}</span><small>{t('Reste', 'Remaining')} : {money(f.soldeRestant, settings.currency)}</small></div><div>{f.statut === 'brouillon' && <button className="outline" onClick={() => valider({ facture: f })}>{t('Valider', 'Validate')}</button>} {f.statut === 'validee' && Number(f.soldeRestant) > 0 && <button className="outline" onClick={() => onPayer(f)}>{t('Payer', 'Pay')}</button>}</div></div>)}{!factures.length && <Empty text={t('Aucune facture fournisseur.', 'No supplier invoices.')} />}</section>{open && <Modal title={t('Nouvelle facture fournisseur', 'New supplier invoice')} onClose={() => setOpen(false)}><form className="lite-form" onSubmit={submit}><label>{t('Fournisseur', 'Supplier')}<select required value={form.fournisseurId} onChange={e => setForm({ ...form, fournisseurId: e.target.value })}><option value="">{t('Choisir un fournisseur', 'Choose a supplier')}</option>{fournisseurs.map(f => <option key={f.id} value={f.id}>{f.raisonSociale}</option>)}</select></label><label>{t('N° de facture du fournisseur (facultatif)', 'Supplier invoice no. (optional)')}<input value={form.numeroFactureFournisseur} onChange={e => setForm({ ...form, numeroFactureFournisseur: e.target.value })} /></label><label>{t('Date de la facture', 'Invoice date')}<input type="date" required value={form.dateFacture} onChange={e => setForm({ ...form, dateFacture: e.target.value })} /></label><label>{t('Date d’échéance', 'Due date')}<input type="date" value={form.dateEcheance} onChange={e => setForm({ ...form, dateEcheance: e.target.value })} /></label><div className="sale-items"><div className="sale-items-head"><strong>{t('Lignes', 'Lines')}</strong><span>{items.length}</span></div>{items.map((item, index) => <fieldset className="sale-item" key={index}><label>{t('Description', 'Description')}<input required value={item.description} onChange={e => updateItem(index, { description: e.target.value })} /></label><div className="item-numbers"><label>{t('Quantité', 'Qty')}<input type="number" min="0.01" step="0.01" required value={item.quantite} onChange={e => updateItem(index, { quantite: e.target.value })} /></label><label>{t('Prix unitaire', 'Unit price')}<input type="number" min="0" step="0.01" required value={item.prixUnitaire} onChange={e => updateItem(index, { prixUnitaire: e.target.value })} /></label></div></fieldset>)}<button type="button" className="outline add-item" onClick={() => setItems(current => [...current, { description: '', quantite: 1, prixUnitaire: 0 }])}>+ {t('Ajouter une ligne', 'Add line')}</button></div><label>{t('Notes (facultatif)', 'Notes (optional)')}<input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} /></label><button className="primary wide">{t('Créer la facture', 'Create invoice')}</button></form></Modal>}</>;
+}
+
+function Decaissements({ factures, selectedFacture, onSelected, settings, t, reload, notify }) {
+  const [montant, setMontant] = useState('');
+  const [mode, setMode] = useState('virement');
+  const [reference, setReference] = useState('');
+  const [datePaiement, setDatePaiement] = useState(today());
+  const [numeroCheque, setNumeroCheque] = useState('');
+  const [banqueCheque, setBanqueCheque] = useState('');
+  const [historique, setHistorique] = useState([]);
+  useEffect(() => {
+    let active = true;
+    api.get('/fournisseurs/detail/paiements').then((r) => { if (active) setHistorique(Array.isArray(r) ? r : (r.data || [])); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  const payables = factures.filter(({ facture: f }) => f.statut === 'validee' && Number(f.soldeRestant) > 0);
+  const facture = selectedFacture || null;
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!facture || !montant || Number(montant) <= 0) return;
+    try {
+      await api.post(`/achats/factures/${facture.id}/paiement`, { montant: Number(montant), modePaiement: mode, reference: reference || undefined, datePaiement, ...(mode === 'cheque' ? { numeroCheque, banqueCheque } : {}) });
+      notify(t('Décaissement enregistré', 'Payment recorded'));
+      setMontant(''); setReference(''); setNumeroCheque(''); setBanqueCheque(''); onSelected(null); reload();
+    } catch (err) { notify(err.message || t('Erreur', 'Error')); }
+  };
+  return <><form className="lite-form" onSubmit={submit}><label>{t('Facture à payer', 'Invoice to pay')}<select required value={facture?.id || ''} onChange={e => { const found = payables.find(({ facture: f }) => String(f.id) === e.target.value); onSelected(found ? found.facture : null); }}><option value="">{t('Choisir une facture validée', 'Choose a validated invoice')}</option>{payables.map(({ facture: f, fournisseur }) => <option key={f.id} value={f.id}>{f.numeroFacture} · {fournisseur?.raisonSociale || ''} · {t('reste', 'remaining')} {money(f.soldeRestant, settings.currency)}</option>)}</select></label><label>{t('Montant', 'Amount')}<input type="number" min="1" step="0.01" required value={montant} onChange={e => setMontant(e.target.value)} /></label><label>{t('Mode de paiement', 'Payment method')}<select value={mode} onChange={e => setMode(e.target.value)}><option value="especes">{t('Espèces', 'Cash')}</option><option value="virement">{t('Virement', 'Bank transfer')}</option><option value="mobile_money">{t('Mobile money (TMoney / Flooz)', 'Mobile money')}</option><option value="carte_bancaire">{t('Carte bancaire', 'Bank card')}</option><option value="cheque">{t('Chèque', 'Cheque')}</option></select></label>{mode === 'cheque' && <><label>{t('Numéro du chèque', 'Cheque number')}<input required value={numeroCheque} onChange={e => setNumeroCheque(e.target.value)} /></label><label>{t('Banque du chèque', 'Cheque bank')}<input value={banqueCheque} onChange={e => setBanqueCheque(e.target.value)} /></label></>}<label>{t('Référence (facultatif)', 'Reference (optional)')}<input value={reference} onChange={e => setReference(e.target.value)} /></label><label>{t('Date du paiement', 'Payment date')}<input type="date" required value={datePaiement} onChange={e => setDatePaiement(e.target.value)} /></label><button className="primary wide">{t('Enregistrer le décaissement', 'Record payment')}</button></form><h2 className="subheading">{t('Derniers décaissements', 'Recent payments')}</h2><section className="list-card">{historique.slice(0, 8).map(p => <div className="invoice-row" key={p.id}><div><strong>{p.fournisseur}</strong><small>{dateOf(p.date)} · {p.modePaiement}{p.reference ? ` · ${p.reference}` : ''}</small></div><div className="align-right"><b>{money(p.montant, settings.currency)}</b></div></div>)}{!historique.length && <Empty text={t('Aucun décaissement enregistré.', 'No payments recorded.')} />}</section></>;
+}
+
+function RelevesFournisseur({ fournisseurs, settings, t, notify }) {
+  const [fournisseurId, setFournisseurId] = useState('');
+  const [dateDebut, setDateDebut] = useState(() => { const d = new Date(); return `${d.getFullYear()}-01-01`; });
+  const [dateFin, setDateFin] = useState(today());
+  const [releve, setReleve] = useState(null);
+  const generer = async (e) => {
+    e.preventDefault();
+    if (!fournisseurId) return;
+    try {
+      const r = await api.post('/fournisseurs/etat-compte', { fournisseurId: Number(fournisseurId), dateDebut, dateFin });
+      setReleve(r.data || r);
+    } catch (err) { notify(err.message || t('Erreur', 'Error')); }
+  };
+  const envoyer = async () => {
+    if (!releve) return;
+    try { await api.post('/fournisseurs/etat-compte/email', { fournisseurId: Number(fournisseurId), dateDebut, dateFin }); notify(t('Relevé envoyé par courriel', 'Statement sent by email')); } catch (err) { notify(err.message || t('Erreur', 'Error')); }
+  };
+  return <><form className="lite-form" onSubmit={generer}><label>{t('Fournisseur', 'Supplier')}<select required value={fournisseurId} onChange={e => setFournisseurId(e.target.value)}><option value="">{t('Choisir un fournisseur', 'Choose a supplier')}</option>{fournisseurs.map(f => <option key={f.id} value={f.id}>{f.raisonSociale}</option>)}</select></label><div className="form-split"><label>{t('Du', 'From')}<input type="date" required value={dateDebut} onChange={e => setDateDebut(e.target.value)} /></label><label>{t('Au', 'To')}<input type="date" required value={dateFin} onChange={e => setDateFin(e.target.value)} /></label></div><button className="primary wide">{t('Générer le relevé', 'Generate statement')}</button></form>{releve && <><section className="metric-grid" style={{ marginTop: 16 }}><Metric label={t('Total facturé (TTC)', 'Total billed (incl. tax)')} value={money(releve.totalFacture || 0, settings.currency)} tone="coral" /><Metric label={t('Total payé', 'Total paid')} value={money(releve.totalPaye || 0, settings.currency)} tone="mint" /><Metric label={t('Solde dû', 'Balance due')} value={money(releve.solde || 0, settings.currency)} tone="ink" /></section><section className="list-card" style={{ marginTop: 16 }}>{(releve.factures || []).map(f => <div className="invoice-row" key={f.id}><div><strong>{f.numeroFacture || `#${f.id}`}</strong><small>{dateOf(f.dateFacture)}</small></div><div className="align-right"><b>{money(f.totalTTC, settings.currency)}</b></div></div>)}{!(releve.factures || []).length && <Empty text={t('Aucune facture sur la période.', 'No invoices in this period.')} />}</section><button className="outline" onClick={envoyer} style={{ marginTop: 12 }}>{t('Envoyer le relevé par courriel', 'Email the statement')}</button></>}</>;
+}
+
+// Module Trésorerie (restructuration Lite, 3 déc. 2026) : AUCUN
+// encaissement ni décaissement direct ici — les mouvements sont générés par
+// les actions Client / Fournisseur et seulement consultés ici. L'écriture
+// au grand livre reste une saisie manuelle équilibrée (fonctionnalité
+// validée). Le rapprochement bancaire est une fonctionnalité, pas un module.
+function TresorerieModule({ initialTab, data, settings, t, write, reload, notify }) {
+  const [tab, setTab] = useState(initialTab || 'comptes');
+  const tabs = [
+    ['comptes', t('Comptes', 'Accounts')],
+    ['mouvements', t('Mouvements', 'Movements')],
+    ['grand-livre', t('Grand livre', 'General ledger')],
+    ['rapprochement', t('Rapprochement bancaire', 'Bank reconciliation')],
+    ['etats-financiers', t('États financiers', 'Financial statements')]
+  ];
+  return <><PageHead eyebrow={t('Banque & caisse', 'Bank & cash')} title={t('Trésorerie', 'Treasury')}><p className="muted">{t('Vos comptes, vos mouvements et votre grand livre.', 'Your accounts, your movements and your general ledger.')}</p></PageHead><Tabs tabs={tabs} active={tab} onChange={setTab} />
+    {tab === 'comptes' && <ComptesTresorerie settings={settings} t={t} notify={notify} />}
+    {tab === 'mouvements' && <MouvementsTresorerie settings={settings} t={t} />}
+    {tab === 'grand-livre' && <GrandLivre settings={settings} t={t} notify={notify} />}
+    {tab === 'rapprochement' && <BankReconciliationPage settings={settings} t={t} onChanged={reload} />}
+    {tab === 'etats-financiers' && <FinancialStatements settings={settings} t={t} />}
+  </>;
+}
+
+function ComptesTresorerie({ settings, t, notify }) {
+  const [comptes, setComptes] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ nomCompte: '', numeroCompte: '', banque: '', soldeInitial: '', type: 'banque' });
+  const load = useCallback(async () => {
+    const r = await api.get('/tresorerie/comptes');
+    setComptes(Array.isArray(r) ? r : (r.data || []));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/tresorerie/comptes/create', { ...form, soldeInitial: Number(form.soldeInitial) || 0 });
+      notify(t('Compte créé', 'Account created'));
+      setOpen(false); setForm({ nomCompte: '', numeroCompte: '', banque: '', soldeInitial: '', type: 'banque' }); load();
+    } catch (err) { notify(err.message || t('Erreur', 'Error')); }
+  };
+  const supprimer = async (id) => {
+    if (!window.confirm(t('Supprimer ce compte ?', 'Delete this account?'))) return;
+    try { await api.delete(`/tresorerie/comptes/${id}`); notify(t('Compte supprimé', 'Account deleted')); load(); } catch (err) { notify(err.message || t('Erreur', 'Error')); }
+  };
+  return <><div className="search-row"><button className="primary" onClick={() => setOpen(true)}>+ {t('Nouveau compte', 'New account')}</button></div><section className="list-card">{comptes.map(c => <div className="invoice-row" key={c.id}><div><strong>{c.nomCompte}</strong><small>{c.banque || ''}{c.numeroCompte ? ` · ${c.numeroCompte}` : ''} · {c.type === 'caisse' ? t('Caisse', 'Cash') : t('Banque', 'Bank')}</small></div><div className="align-right"><b>{money(c.soldeActuel ?? c.soldeInitial ?? 0, settings.currency)}</b></div><button className="text-button" onClick={() => supprimer(c.id)}>{t('Supprimer', 'Delete')}</button></div>)}{!comptes.length && <Empty text={t('Aucun compte bancaire ou de caisse.', 'No bank or cash account.')} />}</section>{open && <Modal title={t('Nouveau compte', 'New account')} onClose={() => setOpen(false)}><form className="lite-form" onSubmit={submit}><label>{t('Nom du compte', 'Account name')}<input autoFocus required value={form.nomCompte} onChange={e => setForm({ ...form, nomCompte: e.target.value })} placeholder={t('Ex. Compte principal', 'E.g. Main account')} /></label><label>{t('Type', 'Type')}<select value={form.type} onChange={e => setForm({ ...form, type: e.target.value })}><option value="banque">{t('Banque', 'Bank')}</option><option value="caisse">{t('Caisse', 'Cash')}</option></select></label><label>{t('Banque (facultatif)', 'Bank (optional)')}<input value={form.banque} onChange={e => setForm({ ...form, banque: e.target.value })} /></label><label>{t('Numéro de compte (facultatif)', 'Account number (optional)')}<input value={form.numeroCompte} onChange={e => setForm({ ...form, numeroCompte: e.target.value })} /></label><label>{t('Solde initial', 'Opening balance')}<input type="number" step="0.01" value={form.soldeInitial} onChange={e => setForm({ ...form, soldeInitial: e.target.value })} /></label><button className="primary wide">{t('Créer le compte', 'Create account')}</button></form></Modal>}</>;
+}
+
+function MouvementsTresorerie({ settings, t }) {
+  const [mouvements, setMouvements] = useState([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    api.get('/tresorerie/mouvements').then((r) => { if (active) { setMouvements(Array.isArray(r) ? r : (r.data || [])); setLoading(false); } }).catch(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+  if (loading) return <p className="muted">{t('Chargement des mouvements…', 'Loading movements…')}</p>;
+  return <><p className="muted">{t('Lecture seule : ces mouvements sont générés par vos encaissements (Client) et vos décaissements (Fournisseur).', 'Read-only: these movements are generated by your receipts (Customer) and payments (Supplier).')}</p><section className="list-card">{mouvements.slice(0, 50).map(m => <div className="invoice-row" key={m.id}><div><strong>{m.libelle || m.description || t('Mouvement', 'Movement')}</strong><small>{dateOf(m.date || m.createdAt)} · {m.type || ''}</small></div><div className="align-right"><b>{money(m.montant, settings.currency)}</b></div></div>)}{!mouvements.length && <Empty text={t('Aucun mouvement de trésorerie.', 'No treasury movements.')} />}</section></>;
+}
+
+// Grand livre : consultation + saisie d'une écriture équilibrée.
+// Le libellé est enregistré dans `libelle`, le numéro de pièce dans
+// `numeroPiece` (correction 3 déc. 2026 : avant, les deux étaient
+// silencieusement ignorés par le backend).
+function GrandLivre({ settings, t, notify }) {
+  const [comptes, setComptes] = useState([]);
+  const [totaux, setTotaux] = useState(null);
+  const [journaux, setJournaux] = useState([]);
+  const [plan, setPlan] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ journalId: '', dateEcriture: today(), reference: '', description: '' });
+  const [lignes, setLignes] = useState([{ compteComptableId: '', libelle: '', debit: '', credit: '' }, { compteComptableId: '', libelle: '', debit: '', credit: '' }]);
+  const load = useCallback(async () => {
+    const r = await api.get('/comptabilite/grand-livre');
+    setComptes(r.comptes || []);
+    setTotaux(r.totaux || null);
+  }, []);
+  useEffect(() => {
+    load();
+    api.get('/comptabilite/journaux').then((r) => setJournaux(Array.isArray(r) ? r : (r.data || []))).catch(() => {});
+    api.get('/comptabilite/comptes').then((r) => setPlan(Array.isArray(r) ? r : (r.data || []))).catch(() => {});
+  }, [load]);
+  const totalDebit = lignes.reduce((s, l) => s + Number(l.debit || 0), 0);
+  const totalCredit = lignes.reduce((s, l) => s + Number(l.credit || 0), 0);
+  const equilibre = Math.abs(totalDebit - totalCredit) < 0.01 && totalDebit > 0;
+  const updateLigne = (index, changes) => setLignes(current => current.map((l, i) => i === index ? { ...l, ...changes } : l));
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!equilibre || !form.journalId) return;
+    try {
+      await api.post('/comptabilite/ecritures', { journalId: Number(form.journalId), dateEcriture: form.dateEcriture, reference: form.reference || undefined, description: form.description || undefined, lignes: lignes.filter(l => l.compteComptableId).map(l => ({ compteComptableId: Number(l.compteComptableId), libelle: l.libelle || form.description || '', debit: Number(l.debit || 0), credit: Number(l.credit || 0) })) });
+      notify(t('Écriture enregistrée', 'Entry recorded'));
+      setOpen(false); setLignes([{ compteComptableId: '', libelle: '', debit: '', credit: '' }, { compteComptableId: '', libelle: '', debit: '', credit: '' }]); load();
+    } catch (err) { notify(err.message || t('Erreur', 'Error')); }
+  };
+  return <><div className="search-row"><button className="primary" onClick={() => setOpen(true)}>+ {t('Nouvelle écriture', 'New entry')}</button></div>{totaux && <section className="metric-grid"><Metric label={t('Total débits', 'Total debits')} value={money(totaux.totalDebit, settings.currency)} tone="coral" /><Metric label={t('Total crédits', 'Total credits')} value={money(totaux.totalCredit, settings.currency)} tone="mint" /></section>}<section className="list-card" style={{ marginTop: 16 }}>{comptes.map(c => <div className="invoice-row" key={c.compteId}><div><strong>{c.numero} — {c.nom}</strong><small>{c.lignes.length} {t('ligne(s)', 'line(s)')}</small></div><div className="align-right"><b>{money(c.solde, settings.currency)}</b><small>{t('Débit', 'Debit')} {money(c.totalDebit, settings.currency)} · {t('Crédit', 'Credit')} {money(c.totalCredit, settings.currency)}</small></div></div>)}{!comptes.length && <Empty text={t('Aucune écriture validée au grand livre.', 'No validated entries in the general ledger.')} />}</section>{open && <Modal title={t('Nouvelle écriture au grand livre', 'New general ledger entry')} onClose={() => setOpen(false)}><form className="lite-form" onSubmit={submit}><label>{t('Journal', 'Journal')}<select required value={form.journalId} onChange={e => setForm({ ...form, journalId: e.target.value })}><option value="">{t('Choisir un journal', 'Choose a journal')}</option>{journaux.map(j => <option key={j.id} value={j.id}>{j.code} — {j.nom}</option>)}</select></label><label>{t('Date', 'Date')}<input type="date" required value={form.dateEcriture} onChange={e => setForm({ ...form, dateEcriture: e.target.value })} /></label><label>{t('Numéro de pièce (facultatif)', 'Document no. (optional)')}<input value={form.reference} onChange={e => setForm({ ...form, reference: e.target.value })} /></label><label>{t('Libellé', 'Description')}<input required value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label><div className="sale-items"><div className="sale-items-head"><strong>{t('Lignes', 'Lines')}</strong><span>{lignes.length}</span></div>{lignes.map((l, index) => <fieldset className="sale-item" key={index}><label>{t('Compte', 'Account')}<select required value={l.compteComptableId} onChange={e => updateLigne(index, { compteComptableId: e.target.value })}><option value="">{t('Choisir un compte', 'Choose an account')}</option>{plan.map(c => <option key={c.id} value={c.id}>{c.numero} — {c.nom}</option>)}</select></label><label>{t('Libellé de la ligne (facultatif)', 'Line description (optional)')}<input value={l.libelle} onChange={e => updateLigne(index, { libelle: e.target.value })} /></label><div className="item-numbers"><label>{t('Débit', 'Debit')}<input type="number" min="0" step="0.01" value={l.debit} onChange={e => updateLigne(index, { debit: e.target.value })} /></label><label>{t('Crédit', 'Credit')}<input type="number" min="0" step="0.01" value={l.credit} onChange={e => updateLigne(index, { credit: e.target.value })} /></label></div></fieldset>)}<button type="button" className="outline add-item" onClick={() => setLignes(current => [...current, { compteComptableId: '', libelle: '', debit: '', credit: '' }])}>+ {t('Ajouter une ligne', 'Add line')}</button></div><div className="form-total"><span>{t('Débit', 'Debit')} {money(totalDebit, settings.currency)} · {t('Crédit', 'Credit')} {money(totalCredit, settings.currency)}</span><b>{equilibre ? t('Équilibrée', 'Balanced') : t('Non équilibrée', 'Not balanced')}</b></div><button className="primary wide" type="submit" disabled={!equilibre}>{t('Enregistrer l’écriture', 'Save entry')}</button></form></Modal>}</>;
+}
+
+// Réglages — contenus validés par Cap le 30 nov. 2026 (restructuration
+// Lite, 3 déc. 2026) : Informations de l'entreprise (+ TVA), Langue,
+// Devise affichée, Utilisateurs, Abonnement, Sécurité (changement de mot
+// de passe + sessions), Installer l'application, Se déconnecter. Les infos
+// d'inscription sont modifiables ici. Le changement d'adresse e-mail reste
+// hors périmètre (nécessite une re-vérification de la nouvelle adresse).
+function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
+  const [entreprise, setEntreprise] = useState(null);
+  const [entForm, setEntForm] = useState(null);
+  const [tvaMode, setTvaMode] = useState('18');
+  const [tvaPerso, setTvaPerso] = useState('');
+  const [profil, setProfil] = useState({ nom: user?.nom || '', prenom: user?.prenom || '' });
+  const [utilisateurs, setUtilisateurs] = useState([]);
+  const [limites, setLimites] = useState(null);
+  const [abonnement, setAbonnement] = useState(null);
+  const [plans, setPlans] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [message, setMessage] = useState('');
+  const [showUserForm, setShowUserForm] = useState(false);
+  const [newUser, setNewUser] = useState({ username: '', email: '', password: '', nom: '', prenom: '', role: 'utilisateur' });
+  const [mdp, setMdp] = useState({ actuel: '', nouveau: '', confirmation: '' });
   const install = async () => {
     if (!installPrompt) return;
     await installPrompt.prompt();
     await installPrompt.userChoice;
   };
+  useEffect(() => {
+    api.get('/parametres/entreprise').then((r) => setEntreprise(r.data || r)).catch(() => {});
+    api.get('/entreprise/utilisateurs').then((r) => { setUtilisateurs(r.utilisateurs || []); setLimites(r.limites || null); }).catch(() => {});
+    api.get('/auth-security/sessions').then((r) => setSessions(Array.isArray(r) ? r : (r.data || []))).catch(() => {});
+    api.get('/abonnements/plans').then((r) => setPlans(Array.isArray(r) ? r : (r.data || []))).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (entreprise) {
+      setEntForm({ nom: entreprise.nom || '', raisonSociale: entreprise.raisonSociale || '', adresse: entreprise.adresse || '', ville: entreprise.ville || '', pays: entreprise.pays || '', telephone: entreprise.telephone || '', email: entreprise.email || '', devise: entreprise.devise || 'FCFA', systemeComptable: entreprise.systemeComptable || 'SYSCOHADA' });
+      const taux = Number(entreprise.tauxTva);
+      if (taux === 0) setTvaMode('0');
+      else if (taux === 18) setTvaMode('18');
+      else { setTvaMode('personnalise'); setTvaPerso(String(taux || '')); }
+    }
+  }, [entreprise]);
+  useEffect(() => {
+    if (!user?.entrepriseId) return;
+    api.get(`/abonnements/${user.entrepriseId}`).then((r) => setAbonnement(r.data || r)).catch(() => {});
+  }, [user?.entrepriseId]);
+  const saveEntreprise = async (e) => {
+    e.preventDefault();
+    const tauxTva = tvaMode === 'personnalise' ? Number(tvaPerso) : Number(tvaMode);
+    try {
+      const r = await api.put('/parametres/entreprise', { ...entForm, tauxTva });
+      setEntreprise(r.data || r); setMessage(t('Informations de l’entreprise enregistrées.', 'Company information saved.'));
+    } catch (err) { setMessage(err.message || t('Erreur', 'Error')); }
+  };
+  const saveProfil = async (e) => {
+    e.preventDefault();
+    try {
+      await api.put('/parametres/profil', { nom: profil.nom, prenom: profil.prenom });
+      setMessage(t('Profil mis à jour.', 'Profile updated.'));
+    } catch (err) { setMessage(err.message || t('Erreur', 'Error')); }
+  };
+  const createUser = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/entreprise/utilisateurs', newUser);
+      setMessage(t('Utilisateur créé.', 'User created.'));
+      setShowUserForm(false); setNewUser({ username: '', email: '', password: '', nom: '', prenom: '', role: 'utilisateur' });
+      const r = await api.get('/entreprise/utilisateurs'); setUtilisateurs(r.utilisateurs || []);
+    } catch (err) { setMessage(err.message || t('Erreur', 'Error')); }
+  };
+  const changePassword = async (e) => {
+    e.preventDefault();
+    if (mdp.nouveau !== mdp.confirmation) { setMessage(t('La confirmation ne correspond pas au nouveau mot de passe.', 'Confirmation does not match the new password.')); return; }
+    try {
+      await api.post('/auth-security/change-password', { motDePasseActuel: mdp.actuel, nouveauMotDePasse: mdp.nouveau });
+      setMessage(t('Mot de passe modifié.', 'Password changed.'));
+      setMdp({ actuel: '', nouveau: '', confirmation: '' });
+    } catch (err) { setMessage(err.message || t('Erreur', 'Error')); }
+  };
+  const closeSession = async (id) => {
+    try { await api.delete(`/auth-security/sessions/${id}`); setSessions(sessions.filter(s => s.id !== id)); setMessage(t('Session fermée.', 'Session closed.')); } catch (err) { setMessage(err.message || t('Erreur', 'Error')); }
+  };
   return <>
     <PageHead eyebrow={t('Votre espace', 'Your space')} title={t('Réglages', 'Settings')}>
       <p className="muted">{t('Lite reste à votre image.', 'Lite works your way.')}</p>
     </PageHead>
+    {message && <div className="toast">{message}</div>}
     <section className="settings-card">
+      <h2 className="subheading">{t('Mon profil', 'My profile')}</h2>
+      <form className="lite-form" onSubmit={saveProfil}>
+        <label>{t('Prénom', 'First name')}<input value={profil.prenom} onChange={e => setProfil({ ...profil, prenom: e.target.value })} /></label>
+        <label>{t('Nom', 'Last name')}<input value={profil.nom} onChange={e => setProfil({ ...profil, nom: e.target.value })} /></label>
+        <p className="install-help">{t('Votre adresse e-mail ne peut pas être modifiée ici : un changement d’e-mail exige une re-vérification.', 'Your email address cannot be changed here: changing it requires re-verification.')}</p>
+        <button className="primary wide">{t('Enregistrer mon profil', 'Save my profile')}</button>
+      </form>
+    </section>
+    <section className="settings-card">
+      <h2 className="subheading">{t('Informations de l’entreprise', 'Company information')}</h2>
+      {entForm ? <form className="lite-form" onSubmit={saveEntreprise}>
+        <label>{t('Nom de l’entreprise', 'Company name')}<input required value={entForm.nom} onChange={e => setEntForm({ ...entForm, nom: e.target.value })} /></label>
+        <label>{t('Raison sociale (facultatif)', 'Legal name (optional)')}<input value={entForm.raisonSociale} onChange={e => setEntForm({ ...entForm, raisonSociale: e.target.value })} /></label>
+        <label>{t('Adresse', 'Address')}<input value={entForm.adresse} onChange={e => setEntForm({ ...entForm, adresse: e.target.value })} /></label>
+        <label>{t('Ville', 'City')}<input value={entForm.ville} onChange={e => setEntForm({ ...entForm, ville: e.target.value })} /></label>
+        <label>{t('Pays', 'Country')}<input value={entForm.pays} onChange={e => setEntForm({ ...entForm, pays: e.target.value })} /></label>
+        <label>{t('Téléphone', 'Phone')}<input value={entForm.telephone} onChange={e => setEntForm({ ...entForm, telephone: e.target.value })} /></label>
+        <label>{t('Courriel', 'Email')}<input type="email" value={entForm.email} onChange={e => setEntForm({ ...entForm, email: e.target.value })} /></label>
+        <label>{t('Devise', 'Currency')}<select value={entForm.devise} onChange={e => setEntForm({ ...entForm, devise: e.target.value })}><option>FCFA</option><option>EUR</option><option>USD</option></select></label>
+        <label>{t('Taux de TVA', 'VAT rate')}<select value={tvaMode} onChange={e => setTvaMode(e.target.value)}><option value="0">0 %</option><option value="18">18 %</option><option value="personnalise">{t('Personnalisé', 'Custom')}</option></select></label>
+        {tvaMode === 'personnalise' && <label>{t('Taux personnalisé (%)', 'Custom rate (%)')}<input type="number" min="0" max="100" step="0.01" required value={tvaPerso} onChange={e => setTvaPerso(e.target.value)} /></label>}
+        <label>{t('Système comptable', 'Accounting system')}<select value={entForm.systemeComptable} onChange={e => setEntForm({ ...entForm, systemeComptable: e.target.value })}><option value="SYSCOHADA">SYSCOHADA</option><option value="IFRS">IFRS</option><option value="PCG">PCG</option></select></label>
+        <button className="primary wide">{t('Enregistrer l’entreprise', 'Save company')}</button>
+      </form> : <p className="muted">{t('Chargement…', 'Loading…')}</p>}
+    </section>
+    <section className="settings-card">
+      <h2 className="subheading">{t('Préférences d’affichage', 'Display preferences')}</h2>
       <label>{t('Langue', 'Language')}
         <select value={settings.language} onChange={e => saveSettings({ ...settings, language: e.target.value })}>
           <option value="fr">Français</option>
@@ -472,6 +854,40 @@ function Settings({ settings, saveSettings, t, logout, installPrompt }) {
         </select>
       </label>
       <p className="install-help">{t('Cette devise est une étiquette d’affichage uniquement : aucune conversion monétaire n’est effectuée.', 'This currency is display-only: no currency conversion is performed.')}</p>
+    </section>
+    <section className="settings-card">
+      <h2 className="subheading">{t('Utilisateurs', 'Users')}</h2>
+      {limites && <p className="muted">{limites.utilisateursActuels} / {limites.illimite ? '∞' : limites.limiteUtilisateurs} {t('utilisateurs', 'users')} · {t('Forfait', 'Plan')} : {limites.planNom || '—'}</p>}
+      <section className="list-card">{utilisateurs.map(u => <div className="debt-row" key={u.id}><div className="avatar small">{(u.prenom || u.nom || u.username || '?').slice(0, 1)}</div><div className="grow"><strong>{u.prenom || ''} {u.nom || ''}</strong><small>{u.email} · {u.role || ''}</small></div></div>)}{!utilisateurs.length && <Empty text={t('Aucun utilisateur chargé.', 'No users loaded.')} />}</section>
+      <button className="outline" style={{ marginTop: 12 }} onClick={() => setShowUserForm(!showUserForm)}>+ {t('Ajouter un utilisateur', 'Add user')}</button>
+      {showUserForm && <form className="lite-form" onSubmit={createUser} style={{ marginTop: 12 }}>
+        <label>{t('Nom d’utilisateur', 'Username')}<input required value={newUser.username} onChange={e => setNewUser({ ...newUser, username: e.target.value })} /></label>
+        <label>{t('Courriel', 'Email')}<input type="email" required value={newUser.email} onChange={e => setNewUser({ ...newUser, email: e.target.value })} /></label>
+        <label>{t('Mot de passe', 'Password')}<input type="password" required minLength={8} value={newUser.password} onChange={e => setNewUser({ ...newUser, password: e.target.value })} /></label>
+        <label>{t('Prénom', 'First name')}<input value={newUser.prenom} onChange={e => setNewUser({ ...newUser, prenom: e.target.value })} /></label>
+        <label>{t('Nom', 'Last name')}<input value={newUser.nom} onChange={e => setNewUser({ ...newUser, nom: e.target.value })} /></label>
+        <label>{t('Rôle', 'Role')}<select value={newUser.role} onChange={e => setNewUser({ ...newUser, role: e.target.value })}><option value="utilisateur">{t('Utilisateur', 'User')}</option><option value="admin">{t('Administrateur', 'Administrator')}</option><option value="comptable">{t('Comptable', 'Accountant')}</option></select></label>
+        <button className="primary wide">{t('Créer l’utilisateur', 'Create user')}</button>
+      </form>}
+    </section>
+    <section className="settings-card">
+      <h2 className="subheading">{t('Abonnement', 'Subscription')}</h2>
+      {abonnement ? <p className="muted">{t('Forfait actuel', 'Current plan')} : <strong>{abonnement.planNom || abonnement.planId || abonnement.plan || '—'}</strong> · {t('Statut', 'Status')} : {abonnement.statut || '—'}</p> : <p className="muted">{t('Aucun abonnement actif.', 'No active subscription.')}</p>}
+      {plans.length > 0 && <section className="list-card">{plans.map(p => <div className="debt-row" key={p.id}><div className="grow"><strong>{p.nom}</strong><small>{money(p.prixMensuel ?? p.prix ?? 0, settings.currency)} / {t('mois', 'month')}</small></div></div>)}</section>}
+    </section>
+    <section className="settings-card">
+      <h2 className="subheading">{t('Sécurité', 'Security')}</h2>
+      <form className="lite-form" onSubmit={changePassword}>
+        <label>{t('Mot de passe actuel', 'Current password')}<input type="password" required value={mdp.actuel} onChange={e => setMdp({ ...mdp, actuel: e.target.value })} /></label>
+        <label>{t('Nouveau mot de passe (8 caractères minimum)', 'New password (8 characters minimum)')}<input type="password" required minLength={8} value={mdp.nouveau} onChange={e => setMdp({ ...mdp, nouveau: e.target.value })} /></label>
+        <label>{t('Confirmer le nouveau mot de passe', 'Confirm new password')}<input type="password" required value={mdp.confirmation} onChange={e => setMdp({ ...mdp, confirmation: e.target.value })} /></label>
+        <button className="primary wide">{t('Changer le mot de passe', 'Change password')}</button>
+      </form>
+      <h3 className="subheading" style={{ marginTop: 16 }}>{t('Sessions actives', 'Active sessions')}</h3>
+      <section className="list-card">{sessions.map(s => <div className="debt-row" key={s.id}><div className="grow"><strong>{s.ipAddress || t('Adresse inconnue', 'Unknown address')}</strong><small>{s.userAgent || ''} · {dateOf(s.createdAt)}</small></div><button className="text-button" onClick={() => closeSession(s.id)}>{t('Fermer', 'Close')}</button></div>)}{!sessions.length && <Empty text={t('Aucune session active listée.', 'No active sessions listed.')} />}</section>
+    </section>
+    <section className="settings-card">
+      <h2 className="subheading">{t('Application', 'App')}</h2>
       {installPrompt ? (
         <button className="primary wide" onClick={install}>{t('Installer l’application', 'Install the app')}</button>
       ) : (
@@ -539,5 +955,5 @@ function LiteReports({ data, settings, t }) {
     });
     doc.save(`Rapport_Jour_${day}.pdf`);
   };
-  return <><PageHead eyebrow={t('Clarté', 'Clarity')} title={t('Reçus & rapports', 'Receipts & reports')}><p className="muted">{t('Gardez une trace simple, partagez-la partout.', 'Keep a simple record, share it anywhere.')}</p></PageHead><section className="report-hero"><span>{t('Rapport du jour', 'Today’s report')}</span><strong>{money(total, settings.currency)}</strong><small>{sales.length} {t('vente(s)', 'sale(s)')}</small><div><button className="primary" onClick={() => print()}>{t('Imprimer / PDF', 'Print / PDF')}</button><button className="outline light" onClick={shareReport}>{t('Partager', 'Share')}</button><button className="outline light" onClick={downloadExcel}>{t('Télécharger Excel', 'Download Excel')}</button><button className="outline light" onClick={downloadPdf}>{t('Télécharger PDF', 'Download PDF')}</button></div></section><h2 className="subheading">{t('Derniers reçus', 'Recent receipts')}</h2><section className="list-card">{data.invoices.slice(0, 8).map(i => <div className="invoice-row" key={i.id}><div><strong>{i.client?.nom || t('Client comptant', 'Cash customer')}</strong><small>{i.numeroFacture || `#${i.id}`} · {dateOf(i.dateFacture)}</small></div><button className="outline" onClick={() => openDetail(i)}>{t('Ouvrir', 'Open')}</button></div>)}</section>{receipt && <Modal title={t('Reçu', 'Receipt')} onClose={() => setReceipt(null)}><div className="receipt-preview"><span>ComptaOrion Lite</span><small>{receipt.numeroFacture || `#${receipt.id}`}</small>{receipt.items?.map(x => <p key={x.id || x.description}>{x.description} · {x.quantite} × {money(x.prixUnitaire, settings.currency)}</p>)}<h3>{money(receipt.totalTTC, settings.currency)}</h3><p>{receipt.client?.nom || t('Client comptant', 'Cash customer')}</p></div><div className="form-split"><button className="primary" onClick={shareReceipt}>{t('Partager PNG', 'Share PNG')}</button><button className="outline" onClick={() => print(receipt)}>{t('Imprimer / PDF', 'Print / PDF')}</button></div></Modal>}</>;
+  return <><PageHead eyebrow={t('Clarté', 'Clarity')} title={t('Reçus', 'Receipts')}><p className="muted">{t('Gardez une trace simple, partagez-la partout.', 'Keep a simple record, share it anywhere.')}</p></PageHead><section className="report-hero"><span>{t('Rapport du jour', 'Today’s report')}</span><strong>{money(total, settings.currency)}</strong><small>{sales.length} {t('vente(s)', 'sale(s)')}</small><div><button className="primary" onClick={() => print()}>{t('Imprimer / PDF', 'Print / PDF')}</button><button className="outline light" onClick={shareReport}>{t('Partager', 'Share')}</button><button className="outline light" onClick={downloadExcel}>{t('Télécharger Excel', 'Download Excel')}</button><button className="outline light" onClick={downloadPdf}>{t('Télécharger PDF', 'Download PDF')}</button></div></section><h2 className="subheading">{t('Derniers reçus', 'Recent receipts')}</h2><section className="list-card">{data.invoices.slice(0, 8).map(i => <div className="invoice-row" key={i.id}><div><strong>{i.client?.nom || t('Client comptant', 'Cash customer')}</strong><small>{i.numeroFacture || `#${i.id}`} · {dateOf(i.dateFacture)}</small></div><button className="outline" onClick={() => openDetail(i)}>{t('Ouvrir', 'Open')}</button></div>)}</section>{receipt && <Modal title={t('Reçu', 'Receipt')} onClose={() => setReceipt(null)}><div className="receipt-preview"><span>ComptaOrion Lite</span><small>{receipt.numeroFacture || `#${receipt.id}`}</small>{receipt.items?.map(x => <p key={x.id || x.description}>{x.description} · {x.quantite} × {money(x.prixUnitaire, settings.currency)}</p>)}<h3>{money(receipt.totalTTC, settings.currency)}</h3><p>{receipt.client?.nom || t('Client comptant', 'Cash customer')}</p></div><div className="form-split"><button className="primary" onClick={shareReceipt}>{t('Partager PNG', 'Share PNG')}</button><button className="outline" onClick={() => print(receipt)}>{t('Imprimer / PDF', 'Print / PDF')}</button></div></Modal>}</>;
 }

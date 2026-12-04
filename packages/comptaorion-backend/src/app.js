@@ -16,6 +16,10 @@ import comptabiliteRoutes from './routes/comptabilite.js';
 import impotsRoutes from './routes/impots.js';
 import tresorerieRoutes from './routes/tresorerie.js';
 import bankReconciliationRoutes from './routes/bank-reconciliation.js';
+import fournisseursRoutes from './routes/fournisseurs.js';
+import achatsRoutes from './routes/achats.js';
+import parametresRoutes from './routes/parametres.js';
+import abonnementsRoutes from './routes/abonnements.js';
 import importRoutes from './routes/import.js';
 import uploadRoutes from './routes/upload.js';
 import entrepriseUtilisateursRoutes from './routes/entreprise-utilisateurs.js';
@@ -61,6 +65,15 @@ app.use('/api/comptabilite', comptabiliteRoutes);
 app.use('/api/impots', impotsRoutes);
 app.use('/api/tresorerie', tresorerieRoutes);
 app.use('/api/bank-reconciliations', bankReconciliationRoutes);
+// Fournisseurs, achats, paramètres et abonnements (restructuration
+// Lite, 3 déc. 2026, Cap) : routeurs longtemps non montés (404 « Route
+// non disponible dans Lite »). Montés APRÈS le bloc /api ci-dessus pour
+// hériter de l'authentification, de l'isolation par entreprise et du
+// contrôle d'essai. Aucun conflit de chemin avec les routeurs existants.
+app.use('/api/fournisseurs', fournisseursRoutes);
+app.use('/api/achats', achatsRoutes);
+app.use('/api/parametres', parametresRoutes);
+app.use('/api/abonnements', abonnementsRoutes);
 // Imports de données (CSV/Excel/IIF) et logo d'entreprise : routeurs
 // longtemps non montés (404 « Route non disponible dans Lite »). Ils
 // portent les contrôles de stockage des forfaits (403

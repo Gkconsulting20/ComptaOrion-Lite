@@ -177,6 +177,57 @@ router.post('/logout', authMiddleware, async (req, res) => {
 });
 
 // ==========================================
+// CHANGEMENT DE MOT DE PASSE (restructuration Lite, 3 déc. 2026, Cap)
+// ==========================================
+
+router.post('/change-password', authMiddleware, async (req, res) => {
+  try {
+    const { motDePasseActuel, nouveauMotDePasse } = req.body;
+
+    if (!motDePasseActuel || !nouveauMotDePasse) {
+      return res.status(400).json({ error: 'Le mot de passe actuel et le nouveau mot de passe sont requis' });
+    }
+    if (typeof nouveauMotDePasse !== 'string' || nouveauMotDePasse.length < 8) {
+      return res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 8 caractères' });
+    }
+    if (nouveauMotDePasse === motDePasseActuel) {
+      return res.status(400).json({ error: 'Le nouveau mot de passe doit être différent de l’actuel' });
+    }
+
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, req.user.id))
+      .limit(1);
+
+    if (!user) {
+      return res.status(404).json({ error: 'Utilisateur introuvable' });
+    }
+
+    const motDePasseValide = await comparePassword(motDePasseActuel, user.passwordHash);
+    if (!motDePasseValide) {
+      return res.status(401).json({ error: 'Le mot de passe actuel est incorrect' });
+    }
+
+    const passwordHash = await hashPassword(nouveauMotDePasse);
+    await db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, req.user.id));
+
+    await db.insert(auditConnexions).values({
+      userId: req.user.id,
+      enterpriseId: req.user.entrepriseId,
+      type: 'password_change',
+      ipAddress: req.ip || req.connection.remoteAddress,
+      userAgent: req.get('user-agent'),
+      statut: 'success'
+    });
+
+    res.json({ message: 'Mot de passe modifié avec succès' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ==========================================
 // REFRESH TOKEN
 // ==========================================
 

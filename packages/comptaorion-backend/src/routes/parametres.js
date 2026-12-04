@@ -1,7 +1,7 @@
 import express from 'express';
 import { db } from '../db.js';
-import { entreprises } from '../schema.js';
-import { eq } from 'drizzle-orm';
+import { entreprises, users } from '../schema.js';
+import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { logAudit, extractAuditInfo } from '../utils/auditLogger.js';
 import { TAUX_TVA_PAR_PAYS, normaliserTauxTva, tauxTvaParPays } from '../utils/tva.js';
 
@@ -257,6 +257,46 @@ router.put('/entreprise', async (req, res) => {
   }
 });
 
+// PUT /api/parametres/profil - Mettre à jour nom et prénom de
+// l'utilisateur connecté (restructuration Lite, 3 déc. 2026, Cap).
+// Le changement d'adresse e-mail reste hors périmètre : il exige une
+// re-vérification de la nouvelle adresse.
+router.put('/profil', async (req, res) => {
+  try {
+    const { nom, prenom } = req.body;
+
+    if (nom !== undefined && typeof nom !== 'string') {
+      return res.status(400).json({ success: false, message: 'Le nom doit être une chaîne de caractères' });
+    }
+    if (prenom !== undefined && typeof prenom !== 'string') {
+      return res.status(400).json({ success: false, message: 'Le prénom doit être une chaîne de caractères' });
+    }
+
+    const updateData = { updatedAt: new Date() };
+    if (nom !== undefined) updateData.nom = nom.trim() || null;
+    if (prenom !== undefined) updateData.prenom = prenom.trim() || null;
+
+    const [updated] = await db
+      .update(users)
+      .set(updateData)
+      .where(eq(users.id, req.userId))
+      .returning({ id: users.id, nom: users.nom, prenom: users.prenom, email: users.email, role: users.role });
+
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Utilisateur non trouvé' });
+    }
+
+    return res.json({ success: true, message: 'Profil mis à jour avec succès', data: updated });
+  } catch (error) {
+    console.error('Erreur lors de la mise à jour du profil:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Erreur lors de la mise à jour du profil',
+      error: error.message
+    });
+  }
+});
+
 // GET /api/parametres/devises - Liste des devises supportées
 router.get('/devises', (req, res) => {
   return res.json({ 
@@ -349,11 +389,15 @@ router.get('/pays', (req, res) => {
 
 router.get('/audit-logs', async (req, res) => {
   try {
-    const { entrepriseId, limit = 100, offset = 0 } = req.query;
+    const { limit = 100, offset = 0 } = req.query;
     const { auditLogs } = await import('../schema.js');
+    // Garde-fou de tenant (restructuration Lite, 3 déc. 2026) : on ne lit
+    // que les journaux de sa propre entreprise, jamais ceux d'un
+    // entrepriseId passé en paramètre de requête.
+    const entrepriseId = req.entrepriseId;
     
     const logs = await db.query.auditLogs.findMany({
-      where: eq(auditLogs.entrepriseId, parseInt(entrepriseId)),
+      where: eq(auditLogs.entrepriseId, entrepriseId),
       limit: parseInt(limit),
       offset: parseInt(offset),
       orderBy: (logs) => [desc(logs.createdAt)]
@@ -371,8 +415,13 @@ router.get('/audit-logs/:id', async (req, res) => {
     const { auditLogs } = await import('../schema.js');
     
     const log = await db.query.auditLogs.findFirst({
-      where: eq(auditLogs.id, parseInt(id))
+      where: and(
+        eq(auditLogs.id, parseInt(id)),
+        eq(auditLogs.entrepriseId, req.entrepriseId)
+      )
     });
+
+    if (!log) return res.status(404).json({ error: 'Journal introuvable' });
     
     res.json(log);
   } catch (error) {
@@ -382,13 +431,15 @@ router.get('/audit-logs/:id', async (req, res) => {
 
 router.get('/audit-stats', async (req, res) => {
   try {
-    const { entrepriseId, startDate, endDate } = req.query;
+    const { startDate, endDate } = req.query;
     const { auditLogs } = await import('../schema.js');
+    // Garde-fou de tenant : statistiques de sa propre entreprise uniquement.
+    const entrepriseId = req.entrepriseId;
     
     // Statistiques par action
     const stats = await db.query.auditLogs.findMany({
       where: and(
-        eq(auditLogs.entrepriseId, parseInt(entrepriseId)),
+        eq(auditLogs.entrepriseId, entrepriseId),
         startDate ? gte(auditLogs.createdAt, new Date(startDate)) : undefined,
         endDate ? lte(auditLogs.createdAt, new Date(endDate)) : undefined
       )

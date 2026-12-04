@@ -1414,3 +1414,26 @@
   text-align: center;
   font-size: 12px;
 }
+
+/* Onglets des modules — restructuration Lite (3 déc. 2026) */
+.module-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 4px 0 18px;
+}
+.module-tabs button {
+  border: 1px solid var(--lite-line, #e5ddd2);
+  background: #fff;
+  color: inherit;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.module-tabs button.active {
+  background: var(--lite-ink, #1f2a2e);
+  color: #fff;
+  border-color: var(--lite-ink, #1f2a2e);
+}

@@ -1516,12 +1516,17 @@ router.post('/ecritures', async (req, res) => {
     // silencieusement ces clés à l'insertion, mais un UPDATE avec
     // uniquement ces clés produit un « SET » vide et échoue en 500.
     // Les totaux sont donc calculés à la lecture (balance, journaux).
+    // La table n'a pas non plus de colonnes `reference` / `description` :
+    // le numéro de pièce va dans `numeroPiece` et le libellé dans
+    // `libelle` (restructuration Lite, 3 déc. 2026 — avant, les deux
+    // étaient silencieusement ignorés et le libellé n'était jamais
+    // enregistré).
     const [ecriture] = await db.insert(ecritures).values({
       entrepriseId,
       journalId: parseInt(journalId),
       dateEcriture: new Date(dateEcriture),
-      reference,
-      description,
+      numeroPiece: reference || null,
+      libelle: description || null,
       valide: false,
     }).returning();
 
@@ -1870,10 +1875,12 @@ router.put('/ecritures/:id', async (req, res) => {
     const { id } = req.params;
     const { dateEcriture, reference, description, userId } = req.body;
 
+    // Mêmes noms de colonnes que POST /ecritures : `reference` →
+    // `numeroPiece`, `description` → `libelle` (voir ci-dessus).
     const updated = await db.update(ecritures).set({
       dateEcriture: dateEcriture ? new Date(dateEcriture) : undefined,
-      reference,
-      description
+      numeroPiece: reference,
+      libelle: description
     }).where(eq(ecritures.id, parseInt(id))).returning();
 
     res.json(updated[0]);
