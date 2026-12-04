@@ -145,6 +145,11 @@ export async function enregistrerEncaissementTresorerie({
  * (ex. RMB-12, LITE-EXP-45). Si un décaissement existe déjà pour cette
  * pièce, il est retourné tel quel — un rejeu (réessai réseau, double
  * clic) ne crée pas de doublon et ne décrémente pas le solde deux fois.
+ *
+ * Garde-fou caisse (bug H) : un décaissement est refusé (erreur 400)
+ * quand le solde de la caisse est insuffisant — la caisse ne devient
+ * jamais négative. Les comptes bancaires ne sont pas concernés
+ * (découvert = décision produit, à trancher par Cap).
  */
 export async function enregistrerDecaissementTresorerie({
   entrepriseId,
@@ -194,6 +199,34 @@ export async function enregistrerDecaissementTresorerie({
     return null;
   }
 
+  // Garde-fou caisse (bug H) : la caisse ne peut pas devenir négative.
+  // La mise à jour du solde est faite D'ABORD, conditionnée au solde
+  // suffisant — atomique en base : si 0 ligne est affectée, le solde est
+  // insuffisant et aucun mouvement n'est inséré (pas d'orphelin).
+  // Les comptes bancaires ne sont pas concernés : le découvert est une
+  // décision produit (à trancher par Cap).
+  if (compte.type === 'caisse') {
+    const [updated] = await executor.update(comptesBancaires).set({
+      soldeActuel: sql`${comptesBancaires.soldeActuel} - ${amount.toFixed(2)}`,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(comptesBancaires.id, compte.id),
+      eq(comptesBancaires.entrepriseId, entrepriseId),
+      sql`${comptesBancaires.soldeActuel} >= ${amount.toFixed(2)}`,
+    )).returning({ id: comptesBancaires.id });
+    if (!updated) {
+      throw Object.assign(new Error('Solde de caisse insuffisant : enregistrez d’abord le solde d’ouverture ou un encaissement.'), { status: 400 });
+    }
+  } else {
+    await executor.update(comptesBancaires).set({
+      soldeActuel: sql`${comptesBancaires.soldeActuel} - ${amount.toFixed(2)}`,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(comptesBancaires.id, compte.id),
+      eq(comptesBancaires.entrepriseId, entrepriseId),
+    ));
+  }
+
   const [transaction] = await executor.insert(transactionsTresorerie).values({
     entrepriseId,
     compteBancaireId: compte.id,
@@ -207,14 +240,6 @@ export async function enregistrerDecaissementTresorerie({
     modePaiement,
     userId,
   }).returning();
-
-  await executor.update(comptesBancaires).set({
-    soldeActuel: sql`${comptesBancaires.soldeActuel} - ${amount.toFixed(2)}`,
-    updatedAt: new Date(),
-  }).where(and(
-    eq(comptesBancaires.id, compte.id),
-    eq(comptesBancaires.entrepriseId, entrepriseId),
-  ));
 
   return transaction;
 }

@@ -206,7 +206,7 @@ router.get('/plans', async (_req, res) => {
 router.post('/plans/proposals', async (_req, res) => {
   const proposals = [
     {
-      nom: 'Services — brouillon',
+      nom: 'Services',
       prix: '2500',
       devise: 'XOF',
       periode: 'mensuel',
@@ -238,7 +238,7 @@ router.post('/plans/proposals', async (_req, res) => {
       actif: false,
     },
     {
-      nom: 'Équipe — brouillon',
+      nom: 'Équipe',
       prix: '10000',
       devise: 'XOF',
       periode: 'mensuel',
@@ -269,14 +269,23 @@ router.post('/plans/proposals', async (_req, res) => {
     const current = await db.select().from(plansAbonnement);
     let created = 0;
     let updated = 0;
+    // Bug G : les forfaits actifs portaient littéralement « — brouillon »
+    // (brouillons créés puis activés le 28 nov. sans renommage). La
+    // correspondance ignore ce suffixe, et la ligne assortie est
+    // renommée vers le nom propre — sinon le renommage ci-dessus
+    // créerait un doublon.
+    const normalizeNom = (nom) => String(nom || '').replace(/\s*—\s*brouillon\s*$/i, '').trim().toLocaleLowerCase();
     for (const proposal of proposals) {
-      const existing = current.find((plan) => plan.nom.toLocaleLowerCase() === proposal.nom.toLocaleLowerCase());
-      if (existing && !existing.actif && existing.descriptionFeatures !== proposal.descriptionFeatures) {
-        await db.update(plansAbonnement)
-          .set({ descriptionFeatures: proposal.descriptionFeatures })
-          .where(eq(plansAbonnement.id, existing.id));
-        updated += 1;
-      } else if (!existing) {
+      const existing = current.find((plan) => normalizeNom(plan.nom) === proposal.nom.toLocaleLowerCase());
+      if (existing) {
+        const patch = {};
+        if (existing.nom !== proposal.nom) patch.nom = proposal.nom;
+        if (!existing.actif && existing.descriptionFeatures !== proposal.descriptionFeatures) patch.descriptionFeatures = proposal.descriptionFeatures;
+        if (Object.keys(patch).length) {
+          await db.update(plansAbonnement).set(patch).where(eq(plansAbonnement.id, existing.id));
+          updated += 1;
+        }
+      } else {
         await db.insert(plansAbonnement).values(proposal);
         created += 1;
       }

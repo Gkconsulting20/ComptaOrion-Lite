@@ -36,6 +36,8 @@ const COMPTE_421 = { id: 45, entrepriseId: 13, numero: '421', nom: 'Personnel - 
 const COMPTE_57 = { id: 46, entrepriseId: 13, numero: '57', nom: 'Caisse (compte principal)', actif: true };
 const JOURNAL_OD = { id: 3, entrepriseId: 13, code: 'OD', nom: 'Journal des opérations diverses' };
 const JOURNAL_CA = { id: 4, entrepriseId: 13, code: 'CA', nom: 'Journal de Caisse' };
+const CAISSE = { id: 77, entrepriseId: 13, nomCompte: 'Caisse', type: 'caisse', compteComptableId: 46, soldeActuel: '1781800', actif: true };
+const CHARGE_DEP_21 = { id: 900, numeroPiece: 'DEP-21' };
 
 function fakeDb({ selectRows = [], depense = DEPENSE, employe = null } = {}) {
   const insertions = [];
@@ -45,6 +47,7 @@ function fakeDb({ selectRows = [], depense = DEPENSE, employe = null } = {}) {
   const chain = {
     from: () => chain,
     where: () => chain,
+    orderBy: () => chain,
     limit: () => Promise.resolve(queue.shift() || []),
     then: (resolve, reject) => Promise.resolve(queue.shift() || []).then(resolve, reject),
   };
@@ -168,11 +171,12 @@ test('approbation comptable : la charge entre au résultat (OD D 624 / C 421, va
 });
 
 test('remboursement : valide=true, montant 15 000 (nombre, pas « 0.0015000 »), statut remboursée', async () => {
-  // File des lectures : compte 421, compte 57, journal CA, paramètres,
-  // compteur d'écritures, validation des 2 lignes.
+  // File des lectures : garde DEP-21 (bug B), pré-contrôle caisse
+  // (bug H), compte 421, compte 57, journal CA, paramètres, compteur
+  // d'écritures, validation des 2 lignes.
   const fake = fakeDb({
     depense: { ...DEPENSE, statut: 'approuvée', montantApprouve: '15000.00', montantRembourse: '0.00' },
-    selectRows: [[COMPTE_421], [COMPTE_57], [JOURNAL_CA], [], [{ count: '7' }], [COMPTE_421], [COMPTE_57]],
+    selectRows: [[CHARGE_DEP_21], [CAISSE], [COMPTE_421], [COMPTE_57], [JOURNAL_CA], [], [{ count: '7' }], [COMPTE_421], [COMPTE_57]],
   });
   await withApi(fake, async (request) => {
     const res = await request('POST', '/depenses/remboursement', {
@@ -213,7 +217,7 @@ test('remboursement : valide=true, montant 15 000 (nombre, pas « 0.0015000 »),
 test('remboursement partiel : statut partiellement_remboursée et montant cumulé', async () => {
   const fake = fakeDb({
     depense: { ...DEPENSE, statut: 'approuvée', montantApprouve: '15000.00', montantRembourse: '5000.00' },
-    selectRows: [[COMPTE_421], [COMPTE_57], [JOURNAL_CA], [], [{ count: '7' }], [COMPTE_421], [COMPTE_57]],
+    selectRows: [[CHARGE_DEP_21], [CAISSE], [COMPTE_421], [COMPTE_57], [JOURNAL_CA], [], [{ count: '7' }], [COMPTE_421], [COMPTE_57]],
   });
   await withApi(fake, async (request) => {
     const res = await request('POST', '/depenses/remboursement', {
@@ -228,5 +232,101 @@ test('remboursement partiel : statut partiellement_remboursée et montant cumul�
     const updateDepense = fake.updates.find((u) => u.values?.montantRembourse !== undefined);
     assert.equal(updateDepense.values.montantRembourse, 10000);
     assert.equal(updateDepense.values.statut, 'partiellement_remboursée');
+  });
+});
+
+// Lot bugs A–H (4 déc. 2026) : remboursement et approbation.
+
+test('bug B : remboursement refusé quand aucune charge DEP-<id> n’existe (dépense Lite payée à la création)', async () => {
+  // La file ne contient AUCUNE écriture DEP-21 : la garde renvoie [].
+  const fake = fakeDb({
+    depense: { ...DEPENSE, statut: 'approuvée', montantApprouve: '15000.00', montantRembourse: '0.00' },
+    selectRows: [[]],
+  });
+  await withApi(fake, async (request) => {
+    const res = await request('POST', '/depenses/remboursement', {
+      entrepriseId: 13,
+      depenseId: 21,
+      montantRembourse: 15000,
+      dateRemboursement: '2026-12-16',
+      methodePaiement: 'especes',
+      userId: 13,
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.match(body.error, /pas de charge approuvée/);
+    assert.equal(fake.insertions.filter((i) => String(i.rows?.numeroPiece || '').startsWith('RMB-')).length, 0);
+  });
+});
+
+test('bug B : sur-remboursement refusé (total remboursé > montant approuvé)', async () => {
+  const fake = fakeDb({
+    depense: { ...DEPENSE, statut: 'approuvée', montantApprouve: '15000.00', montantRembourse: '10000.00' },
+    selectRows: [[CHARGE_DEP_21]],
+  });
+  await withApi(fake, async (request) => {
+    const res = await request('POST', '/depenses/remboursement', {
+      entrepriseId: 13,
+      depenseId: 21,
+      montantRembourse: 6000,
+      dateRemboursement: '2026-12-16',
+      methodePaiement: 'especes',
+      userId: 13,
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.match(body.error, /dépasserait le montant approuvé/);
+  });
+});
+
+test('bug H : remboursement en espèces refusé quand la caisse est insuffisante', async () => {
+  const fake = fakeDb({
+    depense: { ...DEPENSE, statut: 'approuvée', montantApprouve: '15000.00', montantRembourse: '0.00' },
+    selectRows: [[CHARGE_DEP_21], [{ ...CAISSE, soldeActuel: '5000' }]],
+  });
+  await withApi(fake, async (request) => {
+    const res = await request('POST', '/depenses/remboursement', {
+      entrepriseId: 13,
+      depenseId: 21,
+      montantRembourse: 15000,
+      dateRemboursement: '2026-12-16',
+      methodePaiement: 'especes',
+      userId: 13,
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.match(body.error, /Solde de caisse insuffisant/);
+    assert.equal(fake.insertions.length, 0);
+  });
+});
+
+test('bug C : approbation refusée sur une dépense déjà approuvée (dépense Lite)', async () => {
+  const fake = fakeDb({
+    depense: { ...DEPENSE, statut: 'approuvée', montantApprouve: '15000.00' },
+  });
+  await withApi(fake, async (request) => {
+    const res = await request('POST', '/depenses/approve/21/manager', { statut: 'approuvée', userId: 13 });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.match(body.error, /déjà approuvée/);
+    assert.equal(fake.insertions.filter((i) => i.rows?.numeroPiece === 'DEP-21').length, 0);
+  });
+});
+
+test('bug C : approbation refusée quand la ligne d’étape n’existe pas (étape sautée)', async () => {
+  const fake = fakeDb();
+  // La mise à jour de la ligne d'approbation ne trouve aucune ligne.
+  fake.update = (table) => ({
+    set: (values) => {
+      fake.updates.push({ table, values });
+      return { where: () => ({ returning: async () => [] }) };
+    },
+  });
+  await withApi(fake, async (request) => {
+    const res = await request('POST', '/depenses/approve/21/comptable', { statut: 'approuvée', userId: 13 });
+    assert.equal(res.status, 404);
+    const body = await res.json();
+    assert.match(body.error, /introuvable/);
+    assert.equal(fake.insertions.filter((i) => i.rows?.numeroPiece === 'DEP-21').length, 0);
   });
 });

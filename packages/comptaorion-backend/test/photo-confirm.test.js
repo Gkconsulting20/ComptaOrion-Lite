@@ -12,6 +12,26 @@ const dialect = new PgDialect();
 const draft = cleanDraft({ description: 'Repas', montant: 25.5, dateDepense: '2026-10-16', reference: 'R1', fournisseur: 'Restaurant', devise: 'EUR' });
 const existing = (id, entrepriseId = 9, value = draft) => ({ id, entrepriseId, description: photoExpenseDescription(value), montant: String(value.montant), dateDepense: value.dateDepense });
 
+// Un `sql` Drizzle (`solde +/- montant`) porte le montant dans ses
+// queryChunks (chaîne numérique) et le signe dans un morceau « - »/« + ».
+function montantDansSql(valeur) {
+  for (const chunk of valeur?.queryChunks || []) {
+    if (typeof chunk === 'string' && chunk.trim() !== '' && Number.isFinite(Number(chunk))) return Number(chunk);
+    if (typeof chunk === 'number') return chunk;
+  }
+  return null;
+}
+function signeDansSql(valeur) {
+  for (const chunk of valeur?.queryChunks || []) {
+    const textes = Array.isArray(chunk?.value) ? chunk.value : [];
+    for (const texte of textes) {
+      if (typeof texte === 'string' && texte.includes('-')) return -1;
+      if (typeof texte === 'string' && texte.includes('+')) return 1;
+    }
+  }
+  return 1;
+}
+
 // Transactional adapter exercises the real HTTP route, SQL tenant predicates,
 // rollback, replay, and expense/audit path without an external database/provider.
 async function withApi(initial, run) {
@@ -29,7 +49,13 @@ async function withApi(initial, run) {
     ecritures: [],
     lignes_ecriture: [],
     parametres_comptables: [],
-    comptes_bancaires: [],
+    comptes_bancaires: [
+      // Caisse alimentée (bug H) : une dépense Lite est payée à sa
+      // création — sans solde suffisant, le garde-fou caisse refuse
+      // la création (400). La caisse de l'entreprise de test dispose
+      // de 1 000 000 pour couvrir les dépenses des scénarios.
+      { id: 1, entrepriseId: 9, nomCompte: 'Caisse', type: 'caisse', compteComptableId: 2, soldeActuel: '1000000', soldeInitial: '1000000', actif: true },
+    ],
     transactions_tresorerie: [],
   };
   const queries = [];
@@ -95,9 +121,29 @@ async function withApi(initial, run) {
     },
     update(table) {
       const name = getTableName(table);
-      return { set: values => ({ where: async predicate => {
+      return { set: values => ({ where: (predicate) => {
         const query = dialect.sqlToQuery(predicate);
-        for (const row of current[name]) if (row.entrepriseId === query.params[0] && row.idempotencyKey === query.params[1]) Object.assign(row, values);
+        let matched = [];
+        if (name === 'comptes_bancaires') {
+          // Mise à jour de solde (trésorerie) : id (param 0) +
+          // entreprise (param 1) ; le 3e param éventuel est le seuil
+          // du garde-fou caisse (bug H) — le solde doit rester >= seuil.
+          const [id, entrepriseId, seuil] = query.params;
+          matched = current[name].filter((row) => row.id === id && row.entrepriseId === entrepriseId
+            && (seuil === undefined || Number(row.soldeActuel || 0) >= Number(seuil)));
+          for (const row of matched) {
+            // `soldeActuel +/- montant` : le montant est le seuil du
+            // garde-fou, ou le nombre porté par le SQL ; le signe est
+            // lu dans les morceaux du SQL (« - » ou « + »).
+            const montant = seuil !== undefined ? Number(seuil) : montantDansSql(values.soldeActuel);
+            const signe = signeDansSql(values.soldeActuel);
+            if (montant !== null && Number.isFinite(montant)) row.soldeActuel = (Number(row.soldeActuel || 0) + signe * montant).toFixed(2);
+            if (values.updatedAt) row.updatedAt = values.updatedAt;
+          }
+        } else {
+          for (const row of current[name]) if (row.entrepriseId === query.params[0] && row.idempotencyKey === query.params[1]) { Object.assign(row, values); matched.push(row); }
+        }
+        return { returning: async () => matched };
       } }) };
     },
   });

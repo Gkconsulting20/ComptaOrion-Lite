@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../db.js';
-import { abonnements, plansAbonnement, facturesAbonnement } from '../schema.js';
+import { abonnements, plansAbonnement, facturesAbonnement, saasClients } from '../schema.js';
+import { getTrialEnd } from '../trial-access.js';
 import { eq } from 'drizzle-orm';
 
 const router = Router();
@@ -38,10 +39,31 @@ router.get('/:entrepriseId', async (req, res) => {
     const subscription = await db.select().from(abonnements).where(eq(abonnements.entrepriseId, parseInt(entrepriseId)));
     
     if (!subscription.length) {
+      // Bug F : une entreprise en essai n'a AUCUNE ligne dans
+      // `abonnements` (l'essai vit dans `saas_clients`) — la route
+      // renvoyait 404 et l'onglet Abonnement restait vide. On renvoie
+      // un abonnement d'essai synthétisé à partir de saas_clients.
+      const [client] = await db.select().from(saasClients).where(eq(saasClients.entrepriseId, parseInt(entrepriseId))).limit(1);
+      if (client && client.statut === 'trial') {
+        const dateExpiration = getTrialEnd(client.dateInscription);
+        const expire = dateExpiration ? new Date() >= dateExpiration : false;
+        return res.json({
+          entrepriseId: parseInt(entrepriseId),
+          planId: null,
+          planNom: 'Essai gratuit',
+          statut: expire ? 'expire' : 'essai',
+          dateDebut: client.dateInscription,
+          dateExpiration: dateExpiration ? dateExpiration.toISOString() : null,
+          montantMensuel: '0',
+          isTrial: true,
+        });
+      }
       return res.status(404).json({ error: 'Subscription not found' });
     }
-    
-    res.json(subscription[0]);
+
+    // Nom du forfait joint (l'onglet affiche planNom || planId).
+    const [plan] = await db.select({ nom: plansAbonnement.nom }).from(plansAbonnement).where(eq(plansAbonnement.id, subscription[0].planId)).limit(1);
+    res.json({ ...subscription[0], planNom: plan?.nom || null });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

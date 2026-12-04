@@ -257,6 +257,7 @@ router.post('/lite-sale', async (req, res) => {
       // Services uniquement : pas d'écriture de coût des ventes (CMUP,
       // comptes 31/601 retirés) — la vente ne crédite que le compte de
       // produits (701) via createEcritureFactureVente.
+      let mouvementTresorerie = null;
       if (payment) {
         await createEcriturePaiementClient({
           entrepriseId: req.entrepriseId,
@@ -274,7 +275,7 @@ router.post('/lite-sale', async (req, res) => {
         // la vente comptant n'écrivait jamais dans
         // transactions_tresorerie (module Trésorerie vide malgré les
         // encaissements — exercice 2026).
-        await enregistrerEncaissementTresorerie({
+        mouvementTresorerie = await enregistrerEncaissementTresorerie({
           entrepriseId: req.entrepriseId,
           montant: requestedPayment,
           dateTransaction: payment.datePaiement,
@@ -289,7 +290,15 @@ router.post('/lite-sale', async (req, res) => {
           executor: tx,
         });
       }
-      const body = { success: true, message: 'Vente Lite enregistrée', data: { ...invoice, client, items: itemRows, paiement: payment } };
+      // Bug E (comme POST /:id/paiement) : virement / mobile money /
+      // carte sans compte désigné n'écrivent aucun mouvement de
+      // trésorerie — signalé dans la réponse au lieu d'être silencieux.
+      const avertissementTresorerie = payment && !mouvementTresorerie
+        && payment.modePaiement !== 'cheque'
+        && !paiement?.compteBancaireId
+        ? 'Aucun mouvement de trésorerie enregistré : aucun compte bancaire désigné pour ce paiement (virement / mobile money / carte). Rattachez le paiement au bon compte dans Trésorerie.'
+        : null;
+      const body = { success: true, message: 'Vente Lite enregistrée', data: { ...invoice, client, items: itemRows, paiement: payment }, tresorerie: { mouvement: Boolean(mouvementTresorerie), avertissement: avertissementTresorerie } };
       if (req.idempotencyKey) await tx.update(liteIdempotency).set({ status: 'completed', responseStatus: 201, responseBody: body, updatedAt: new Date() }).where(and(eq(liteIdempotency.entrepriseId, req.entrepriseId), eq(liteIdempotency.idempotencyKey, req.idempotencyKey)));
       return { body, status: 201 };
     });
@@ -396,6 +405,15 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Quantité et prix doivent être valides' });
     }
 
+    // Bug A : une ligne sans description faisait échouer l'insertion
+    // (facture_items.description NOT NULL) APRÈS l'insertion de
+    // l'en-tête — 500 + facture orpheline sans lignes, comptée dans le
+    // solde client. La description est donc validée ici, et la création
+    // est transactionnelle (voir plus bas) : pas de facture sans lignes.
+    if (items.some(item => !String(item.description || '').trim())) {
+      return res.status(400).json({ success: false, message: 'La description de chaque ligne est obligatoire' });
+    }
+
     // Calculer les totaux
     let totalHT = 0;
     items.forEach(item => {
@@ -419,65 +437,72 @@ router.post('/', async (req, res) => {
     // Générer le numéro de facture
     const numeroFacture = await genererNumeroFacture(req.entrepriseId);
 
-    // Créer la facture
-    const [newFacture] = await db
-      .insert(factures)
-      .values({
-        entrepriseId: req.entrepriseId,
-        numeroFacture,
-        clientId: parseInt(clientId),
-        statut: 'brouillon',
-        dateFacture: dateFacture || new Date().toISOString().split('T')[0],
-        dateEcheance: dateEcheance || null,
-        totalHT: totalHT.toFixed(2),
-        totalTVA: totalTVA.toFixed(2),
-        totalTTC: totalTTC.toFixed(2),
-        montantPaye: '0',
-        soldeRestant: totalTTC.toFixed(2),
-        notes: notes || null,
-        userId: req.user.id,
-      })
-      .returning();
+    // Créer la facture — transactionnelle (bug A) : en-tête + lignes +
+    // écriture comptable dans la même transaction. Si l'insertion des
+    // lignes échoue, l'en-tête est annulé : plus de facture orpheline.
+    const newFacture = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(factures)
+        .values({
+          entrepriseId: req.entrepriseId,
+          numeroFacture,
+          clientId: parseInt(clientId),
+          statut: 'brouillon',
+          dateFacture: dateFacture || new Date().toISOString().split('T')[0],
+          dateEcheance: dateEcheance || null,
+          totalHT: totalHT.toFixed(2),
+          totalTVA: totalTVA.toFixed(2),
+          totalTTC: totalTTC.toFixed(2),
+          montantPaye: '0',
+          soldeRestant: totalTTC.toFixed(2),
+          notes: notes || null,
+          userId: req.user.id,
+        })
+        .returning();
 
-    // Créer les lignes de facture
-    const factureItemsData = items.map(item => {
-      const totalLigne = parseFloat(item.quantite) * parseFloat(item.prixUnitaire);
-      const remise = parseFloat(item.remise || 0);
-      const totalApresRemise = totalLigne * (1 - remise / 100);
+      // Créer les lignes de facture
+      const factureItemsData = items.map(item => {
+        const totalLigne = parseFloat(item.quantite) * parseFloat(item.prixUnitaire);
+        const remise = parseFloat(item.remise || 0);
+        const totalApresRemise = totalLigne * (1 - remise / 100);
 
-      return {
-        entrepriseId: req.entrepriseId,
-        factureId: newFacture.id,
-        produitId: item.produitId || null,
-        description: item.description,
-        quantite: item.quantite,
-        prixUnitaire: item.prixUnitaire,
-        remise: item.remise || '0',
-        totalLigne: totalApresRemise.toFixed(2),
-      };
-    });
-
-    await db.insert(factureItems).values(factureItemsData);
-
-    // Impact automatique sur COMPTABILITÉ - Journal des Ventes
-    // Débit: Client (411) - Crédit: Ventes (701) + TVA (443)
-    try {
-      const clientData = await db.select().from(clients).where(and(eq(clients.id, parseInt(clientId)), eq(clients.entrepriseId, req.entrepriseId))).limit(1);
-      const clientInfo = clientData[0] || {};
-      
-      await createEcritureFactureVente({
-        entrepriseId: req.entrepriseId,
-        numeroFacture,
-        dateFacture: dateFacture || new Date().toISOString().split('T')[0],
-        clientNom: clientInfo.nom || 'Client',
-        clientCompteId: clientInfo.compteComptableId,
-        totalHT,
-        totalTVA,
-        totalTTC
+        return {
+          entrepriseId: req.entrepriseId,
+          factureId: created.id,
+          produitId: item.produitId || null,
+          description: item.description,
+          quantite: item.quantite,
+          prixUnitaire: item.prixUnitaire,
+          remise: item.remise || '0',
+          totalLigne: totalApresRemise.toFixed(2),
+        };
       });
-    } catch (comptaError) {
-      console.warn('Avertissement: Écriture comptable facture vente non générée:', comptaError.message);
-    }
+
+      await tx.insert(factureItems).values(factureItemsData);
+
+      // Impact automatique sur COMPTABILITÉ - Journal des Ventes
+      // Débit: Client (411) - Crédit: Ventes (701) + TVA (443)
+      try {
+        const clientData = await tx.select().from(clients).where(and(eq(clients.id, parseInt(clientId)), eq(clients.entrepriseId, req.entrepriseId))).limit(1);
+        const clientInfo = clientData[0] || {};
+        
+        await createEcritureFactureVente({
+          entrepriseId: req.entrepriseId,
+          numeroFacture,
+          dateFacture: dateFacture || new Date().toISOString().split('T')[0],
+          clientNom: clientInfo.nom || 'Client',
+          clientCompteId: clientInfo.compteComptableId,
+          totalHT,
+          totalTVA,
+          totalTTC,
+          executor: tx,
+        });
+      } catch (comptaError) {
+        console.warn('Avertissement: Écriture comptable facture vente non générée:', comptaError.message);
+      }
+
+      return created;
+    });
 
     res.status(201).json({
       success: true,
@@ -600,7 +625,7 @@ router.post('/:id/paiement', async (req, res) => {
       // encaissements en espèces, 0 ligne en trésorerie). Un reçu de
       // chèque crédite le compte client immédiatement, mais n'augmente
       // le solde bancaire qu'au moment où le dépôt est enregistré.
-      await enregistrerEncaissementTresorerie({
+      const mouvementTresorerie = await enregistrerEncaissementTresorerie({
         entrepriseId: req.entrepriseId,
         montant: montantPaiement,
         dateTransaction: jour,
@@ -614,6 +639,16 @@ router.post('/:id/paiement', async (req, res) => {
         userId: req.user.id,
         executor: tx,
       });
+      // Bug E : virement / mobile money / carte sans compte désigné
+      // n'écrivent AUCUN mouvement de trésorerie (par conception : on
+      // n'invente pas de compte). Ce n'était pas signalé — le paiement
+      // semblait enregistré normalement. Le front affiche désormais
+      // l'avertissement (champ `tresorerie` de la réponse).
+      const avertissementTresorerie = !mouvementTresorerie
+        && modePaiement !== 'cheque'
+        && !compteBancaireId
+        ? 'Aucun mouvement de trésorerie enregistré : aucun compte bancaire désigné pour ce paiement (virement / mobile money / carte). Rattachez le paiement au bon compte dans Trésorerie.'
+        : null;
 
       const entry = await createEcriturePaiementClient({
         entrepriseId: req.entrepriseId,
@@ -632,6 +667,10 @@ router.post('/:id/paiement', async (req, res) => {
         paiement: newPaiement,
         escompteMontant,
         escompteApplique: discount.discountApplied,
+        tresorerie: {
+          mouvement: Boolean(mouvementTresorerie),
+          avertissement: avertissementTresorerie,
+        },
         facture: {
           montantPaye: nouveauMontantPaye.toFixed(2),
           soldeRestant: nouveauSoldeRestant.toFixed(2),
@@ -644,6 +683,7 @@ router.post('/:id/paiement', async (req, res) => {
       success: true,
       message: 'Paiement enregistré avec succès',
       data: result,
+      tresorerie: result.tresorerie,
     });
   } catch (error) {
     console.error('Erreur POST /api/factures/:id/paiement:', error);

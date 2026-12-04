@@ -614,8 +614,11 @@ function Decaissements({ factures, selectedFacture, onSelected, settings, t, rel
     e.preventDefault();
     if (!facture || !montant || Number(montant) <= 0) return;
     try {
-      await api.post(`/achats/factures/${facture.id}/paiement`, { montant: Number(montant), modePaiement: mode, reference: reference || undefined, datePaiement, ...(mode === 'cheque' ? { numeroCheque, banqueCheque } : {}) });
-      notify(t('Décaissement enregistré', 'Payment recorded'));
+      const result = await api.post(`/achats/factures/${facture.id}/paiement`, { montant: Number(montant), modePaiement: mode, reference: reference || undefined, datePaiement, ...(mode === 'cheque' ? { numeroCheque, banqueCheque } : {}) });
+      // Bug D : sans compte bancaire désigné, aucun mouvement de
+      // trésorerie n'est enregistré — l'avertissement du serveur est
+      // affiché à la place du message de succès.
+      notify(result?.tresorerie?.avertissement || t('Décaissement enregistré', 'Payment recorded'));
       setMontant(''); setReference(''); setNumeroCheque(''); setBanqueCheque(''); onSelected(null); reload();
     } catch (err) { notify(err.message || t('Erreur', 'Error')); }
   };

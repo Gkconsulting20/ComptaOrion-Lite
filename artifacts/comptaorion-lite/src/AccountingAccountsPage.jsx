@@ -126,16 +126,21 @@ export default function AccountingAccountsPage({ clients = [], invoices = [], se
     if (!payInvoice || Number(payAmount) <= 0) return;
     setBusy(true);
     try {
-      await api.post(`/factures/${payInvoice.id}/paiement`, {
+      const result = await api.post(`/factures/${payInvoice.id}/paiement`, {
         montant: Number(payAmount),
         modePaiement: payMode,
         datePaiement: today(),
         ...(payMode === 'cheque' ? { numeroCheque: payChequeNumber, banqueCheque: payChequeBank } : {}),
       });
-      setPayInvoice(null); setPayAmount(''); setPayChequeNumber(''); setPayChequeBank('');
+      setPayAmount(''); setPayChequeNumber(''); setPayChequeBank('');
       await loadSupport();
       setLedgerRefresh((value) => value + 1);
       onChanged?.();
+      // Bug E : sans compte bancaire désigné, aucun mouvement de
+      // trésorerie n'est enregistré — l'avertissement reste affiché
+      // dans la modale (montant effacé : pas de double envoi).
+      if (result?.tresorerie?.avertissement) { setPayMessage(result.tresorerie.avertissement); return; }
+      setPayInvoice(null);
     } catch (error) {
       setPayMessage(error.message || t('Le paiement n’a pas été enregistré.', 'The payment was not recorded.'));
     } finally {

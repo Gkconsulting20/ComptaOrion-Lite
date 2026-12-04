@@ -47,7 +47,7 @@ function fakeDb({ selectRows = [] } = {}) {
     update: (table) => ({
       set: (values) => {
         updates.push({ table, values });
-        return { where: () => Promise.resolve([{ id: 1, ...values }]) };
+        return { where: () => ({ returning: async () => [{ id: 1, ...values }] }) };
       },
     }),
   };
@@ -211,12 +211,15 @@ async function withDepensesApi(fake, run) {
 }
 
 test('POST /depenses/remboursement en espèces : mouvement de décaissement en trésorerie', async () => {
-  // File : écriture (421, 57, journal CA, paramètres, compteur, lignes),
-  // puis décaissement (déduplication absente, caisse absente, compte 57).
+  // File : garde DEP-21 (bug B), pré-contrôle caisse (bug H), écriture
+  // (421, 57, journal CA, paramètres, compteur, lignes), puis
+  // décaissement (déduplication absente, caisse trouvée avec solde
+  // suffisant).
   const fake = fakeDbDepenses({
     selectRows: [
+      [{ id: 900, numeroPiece: 'DEP-21' }], [CAISSE],
       [COMPTE_421], [COMPTE_57], [JOURNAL_CA], [], [{ count: '7' }], [COMPTE_421], [COMPTE_57],
-      [], [], [COMPTE_57],
+      [], [CAISSE], [COMPTE_57],
     ],
   });
   await withDepensesApi(fake, async (request) => {
@@ -238,4 +241,37 @@ test('POST /depenses/remboursement en espèces : mouvement de décaissement en t
     const soldeUpdate = fake.updates.find((u) => u.table === comptesBancaires);
     assert.ok(soldeUpdate, 'décrément du solde du compte attendu');
   });
+});
+
+// Bug H — garde-fou caisse : la caisse ne peut pas devenir négative.
+const CAISSE_FAIBLE = { ...CAISSE, soldeActuel: '5000' };
+
+test('caisse insuffisante : le décaissement est refusé (400), aucun mouvement inséré', async () => {
+  // File : déduplication (absente), recherche caisse (trouvée, solde
+  // 5 000). La mise à jour conditionnelle du solde ne trouve aucune
+  // ligne (5 000 < 15 000) : le garde-fou lève 400 avant l'insertion
+  // du mouvement.
+  const fake = fakeDb({ selectRows: [[], [CAISSE_FAIBLE]] });
+  fake.update = () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) });
+  await assert.rejects(
+    runWithDatabaseContext({ db: fake, pool: {} }, () =>
+      enregistrerDecaissementTresorerie({ ...BASE_DECAISSEMENT, executor: fake })),
+    (err) => {
+      assert.equal(err.status, 400);
+      assert.match(err.message, /Solde de caisse insuffisant/);
+      return true;
+    },
+  );
+  assert.equal(fake.insertions.filter((i) => i.table === transactionsTresorerie).length, 0);
+});
+
+test('compte bancaire : le découvert n’est pas bloqué (décision produit)', async () => {
+  // La banque a un solde de 0 : le décaissement passe quand même — le
+  // garde-fou ne s'applique qu'à la caisse.
+  const fake = fakeDb({ selectRows: [[], [BANQUE]] });
+  const created = await runWithDatabaseContext({ db: fake, pool: {} }, () =>
+    enregistrerDecaissementTresorerie({ ...BASE_DECAISSEMENT, modePaiement: 'virement', compteBancaireId: 78, executor: fake }));
+  assert.ok(created);
+  assert.equal(created.type, 'decaissement');
+  assert.equal(fake.updates.filter((u) => u.table === comptesBancaires).length, 1);
 });

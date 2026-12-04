@@ -555,8 +555,15 @@ router.post('/factures/:id/paiement', async (req, res) => {
       .where(eq(fournisseurs.id, factureData.fournisseurId))
       .limit(1);
     const fournisseurInfo = fournisseurData || {};
+    // Bug D : virement / mobile money / carte sans compte désigné
+    // n'écrivent aucun mouvement de trésorerie (par conception : on
+    // n'invente pas de compte). Ce n'était pas signalé — le paiement
+    // semblait enregistré normalement. Le front affiche désormais
+    // l'avertissement (champ `tresorerie` de la réponse).
+    let mouvementTresorerie = null;
+    let avertissementTresorerie = null;
     try {
-      await enregistrerDecaissementTresorerie({
+      mouvementTresorerie = await enregistrerDecaissementTresorerie({
         entrepriseId: req.entrepriseId,
         montant: montantPaiement,
         dateTransaction: datePaiement || new Date().toISOString().split('T')[0],
@@ -571,6 +578,14 @@ router.post('/factures/:id/paiement', async (req, res) => {
       });
     } catch (tresorerieError) {
       console.warn('Avertissement: Mouvement de trésorerie paiement fournisseur non généré:', tresorerieError.message);
+      // Bug H : le garde-fou caisse (solde insuffisant) refuse le
+      // mouvement — signalé dans la réponse, pas seulement en log.
+      if (tresorerieError?.status === 400) avertissementTresorerie = tresorerieError.message;
+    }
+    if (!mouvementTresorerie && !avertissementTresorerie
+      && ['virement', 'mobile_money', 'carte_bancaire'].includes(modePaiement)
+      && !compteBancaireId) {
+      avertissementTresorerie = 'Aucun mouvement de trésorerie enregistré : aucun compte bancaire désigné pour ce paiement (virement / mobile money / carte). Rattachez le paiement au bon compte dans Trésorerie.';
     }
 
     // Impact automatique sur COMPTABILITÉ
@@ -593,6 +608,10 @@ router.post('/factures/:id/paiement', async (req, res) => {
     return res.json({
       success: true,
       message: 'Paiement enregistré avec succès',
+      tresorerie: {
+        mouvement: Boolean(mouvementTresorerie),
+        avertissement: avertissementTresorerie,
+      },
       data: {
         paiement,
         facture: {

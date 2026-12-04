@@ -1,9 +1,9 @@
 import express from 'express';
 import { db } from '../db.js';
-import { depenses, categoriesDepenses, approvalsDepenses, remboursementsEmployes, auditLogs, employes, liteIdempotency, entreprises, users } from '../schema.js';
+import { depenses, categoriesDepenses, approvalsDepenses, remboursementsEmployes, auditLogs, employes, liteIdempotency, entreprises, users, ecritures } from '../schema.js';
 import { eq, and, gte, lte, desc, asc } from 'drizzle-orm';
 import { createEcritureDepense, createEcritureDepenseLite, createEcritureChargeNoteFraisLite, resolveCompteChargeLite } from '../services/comptabiliteService.js';
-import { enregistrerDecaissementTresorerie } from '../services/tresorerieService.js';
+import { enregistrerDecaissementTresorerie, getOrCreateCaisseAccount } from '../services/tresorerieService.js';
 import { claimIdempotentOperation } from '../middleware/idempotency.js';
 
 const router = express.Router();
@@ -402,6 +402,15 @@ router.post('/approve/:depenseId/:etape', async (req, res) => {
       return res.status(404).json({ error: 'Dépense non trouvée' });
     }
 
+    // Bug C : une dépense déjà approuvée (cas des dépenses Lite, qui
+    // naissent « approuvée ») pouvait repasser par l'approbation : la
+    // 1re étape créait une 2e charge DEP-<id> en double, la 2e levait
+    // un 500. L'approbation n'est possible que sur une dépense en
+    // attente.
+    if (depense.statut !== 'en_attente') {
+      return res.status(400).json({ error: `Cette dépense est déjà ${depense.statut} : elle ne peut pas être approuvée.` });
+    }
+
     // Approbation et création de l'écriture de charge en une seule
     // transaction : si la charge ne peut pas être comptabilisée (compte
     // 421 ou compte de charge manquant), l'approbation est annulée et
@@ -421,6 +430,13 @@ router.post('/approve/:depenseId/:etape', async (req, res) => {
           eq(approvalsDepenses.etape, etape)
         )
       ).returning();
+
+      // Bug C : l'étape demandée doit exister. Sans ligne, la mise à
+      // jour ne trouvait rien et poursuivait quand même — l'étape
+      // manager était sautée silencieusement.
+      if (!row) {
+        throw Object.assign(new Error(`Étape d'approbation « ${etape} » introuvable pour cette dépense`), { status: 404 });
+      }
 
       // Si rejetée, changer statut dépense
       if (statut === 'rejetée') {
@@ -475,7 +491,10 @@ router.post('/approve/:depenseId/:etape', async (req, res) => {
 
     res.json({ message: `Dépense approuvée pour l'étape: ${etape}`, approval: approval.row });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    // Bug C : la route renvoyait toujours 500, masquant les 404/409
+    // (ex. « Une écriture existe déjà pour cette dépense » levée en
+    // 409 par la déduplication). Le statut de l'erreur est respecté.
+    res.status(error.status || 500).json({ error: error.message });
   }
 });
 
@@ -498,6 +517,38 @@ router.post('/remboursement', async (req, res) => {
 
     if (!depense) {
       return res.status(404).json({ error: 'Dépense non trouvée' });
+    }
+
+    // Bug B : une dépense Lite est payée à sa création (écriture
+    // LITE-EXP-<id> : D charge / C trésorerie) — il n'y a AUCUNE dette
+    // 421 à solder. Le remboursement créait pourtant une 2e sortie
+    // (RMB-<id> : D 421 / C 57). On refuse donc le remboursement quand
+    // aucune écriture de charge DEP-<id> (approbation) n'existe : la
+    // dette 421 n'existe que pour les dépenses passées par le workflow
+    // d'approbation.
+    const [chargeApprouvee] = await db.select({ id: ecritures.id }).from(ecritures).where(and(
+      eq(ecritures.entrepriseId, entrepriseIdEffectif),
+      eq(ecritures.numeroPiece, `DEP-${parseInt(depenseId)}`),
+    )).limit(1);
+    if (!chargeApprouvee) {
+      return res.status(400).json({ error: 'Cette dépense n’a pas de charge approuvée à rembourser (dépenses payées à la création : aucun remboursement).' });
+    }
+    // Sur-remboursement : le total remboursé ne peut pas dépasser le
+    // montant approuvé de la dépense.
+    const totalApresRemboursement = Number(depense.montantRembourse || 0) + montantRembourseNumerique;
+    if (totalApresRemboursement > Number(depense.montantApprouve || depense.montant || 0)) {
+      return res.status(400).json({ error: 'Le montant remboursé dépasserait le montant approuvé de la dépense.' });
+    }
+
+    // Garde-fou caisse (bug H) : un remboursement en espèces ne peut
+    // pas rendre la caisse négative. Vérifié AVANT l'insertion (le
+    // décaissement de trésorerie, plus bas, est en try/catch et ne
+    // bloquerait pas l'enregistrement).
+    if (methodePaiement === 'especes') {
+      const caisse = await getOrCreateCaisseAccount({ entrepriseId: entrepriseIdEffectif, executor: db });
+      if (Number(caisse?.soldeActuel || 0) < montantRembourseNumerique) {
+        return res.status(400).json({ error: 'Solde de caisse insuffisant : enregistrez d’abord le solde d’ouverture ou un encaissement.' });
+      }
     }
 
     // Récupérer le nom de l'employé. depense.employeId est l'id du COMPTE
@@ -565,8 +616,13 @@ router.post('/remboursement', async (req, res) => {
     // (RMB-<id>) : un rejeu ne crée pas de doublon. Comme l'écriture
     // ci-dessus, un échec est journalisé sans faire échouer la réponse
     // (le remboursement reste enregistré et rejouable sans doublon).
+    // Bug D/E : un virement/banque sans compte désigné n'écrit aucun
+    // mouvement — signalé dans la réponse (champ `tresorerie`), pas
+    // seulement en log.
+    let mouvementTresorerie = null;
+    let avertissementTresorerie = null;
     try {
-      await enregistrerDecaissementTresorerie({
+      mouvementTresorerie = await enregistrerDecaissementTresorerie({
         entrepriseId: entrepriseIdEffectif,
         montant: montantRembourseNumerique,
         dateTransaction: new Date(dateRemboursement).toISOString().slice(0, 10),
@@ -581,9 +637,13 @@ router.post('/remboursement', async (req, res) => {
       console.log(`Trésorerie alimentée pour remboursement dépense ${depenseId}`);
     } catch (tresorerieError) {
       console.error('Erreur alimentation trésorerie remboursement:', tresorerieError.message);
+      if (tresorerieError?.status === 400) avertissementTresorerie = tresorerieError.message;
+    }
+    if (!mouvementTresorerie && !avertissementTresorerie && methodePaiement !== 'especes' && methodePaiement !== 'cheque') {
+      avertissementTresorerie = 'Aucun mouvement de trésorerie enregistré : aucun compte bancaire désigné pour ce remboursement (virement / banque). Rattachez le remboursement au bon compte dans Trésorerie.';
     }
 
-    res.json(remboursement[0]);
+    res.json({ ...remboursement[0], tresorerie: { mouvement: Boolean(mouvementTresorerie), avertissement: avertissementTresorerie } });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

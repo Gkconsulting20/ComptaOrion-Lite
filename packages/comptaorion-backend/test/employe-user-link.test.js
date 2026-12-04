@@ -19,6 +19,8 @@ const EXISTING = { id: 5, entrepriseId: 9, nom: 'Konan', prenom: 'Awa', telephon
 const COMPTE_421 = { id: 45, entrepriseId: 13, numero: '421', nom: 'Personnel - Rémunérations dues', actif: true };
 const COMPTE_57 = { id: 46, entrepriseId: 13, numero: '57', nom: 'Caisse (compte principal)', actif: true };
 const JOURNAL_CA = { id: 4, entrepriseId: 13, code: 'CA', nom: 'Journal de Caisse' };
+const CAISSE = { id: 77, entrepriseId: 13, nomCompte: 'Caisse', type: 'caisse', compteComptableId: 46, soldeActuel: '1781800', actif: true };
+const CHARGE_DEP_21 = { id: 900, numeroPiece: 'DEP-21' };
 
 function fakeDb({ selectRows = [], employeByUser = null, employeById = null, updateBase = null } = {}) {
   const insertions = [];
@@ -138,8 +140,12 @@ test('remboursement : le nom vient de l’employé lié par userId (pas « Emplo
     employeByUser: linked,
     employeById: null,
     selectRows: [
+      // Garde DEP-21 (bug B), pré-contrôle caisse (bug H), écriture
+      // (421, 57, journal CA, paramètres, compteur, lignes), puis
+      // décaissement (déduplication absente, caisse trouvée).
+      [CHARGE_DEP_21], [CAISSE],
       [COMPTE_421], [COMPTE_57], [JOURNAL_CA], [], [{ count: '7' }], [COMPTE_421], [COMPTE_57],
-      [], [], [COMPTE_57],
+      [], [CAISSE], [COMPTE_57],
     ],
   });
   await withApi(fake, 13, async (request) => {
@@ -168,8 +174,12 @@ test('remboursement : repli par id quand aucun employé n’est lié par userId'
     employeByUser: null,
     employeById: byId,
     selectRows: [
+      // Garde DEP-21 (bug B), pré-contrôle caisse (bug H), écriture
+      // (421, 57, journal CA, paramètres, compteur, lignes), puis
+      // décaissement (déduplication absente, caisse trouvée).
+      [CHARGE_DEP_21], [CAISSE],
       [COMPTE_421], [COMPTE_57], [JOURNAL_CA], [], [{ count: '7' }], [COMPTE_421], [COMPTE_57],
-      [], [], [COMPTE_57],
+      [], [CAISSE], [COMPTE_57],
     ],
   });
   await withApi(fake, 13, async (request) => {
