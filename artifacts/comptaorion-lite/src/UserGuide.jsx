@@ -3,11 +3,11 @@ import './guide.css';
 
 const features = [
   ['Aujourd’hui', 'Tableau de bord du jour : ventes, dépenses, comptes à recevoir, actions rapides.'],
-  ['Client', 'Clients (avec termes de paiement), factures, compte client (relevé, soldes dus, encaissement, relance, analyse), prestations, reçus et rapports.'],
+  ['Client', 'Clients (avec termes de paiement), factures (chaque ligne doit avoir une description), compte client (relevé, soldes dus, encaissement, relance, analyse), prestations, reçus et rapports. Un encaissement par virement, mobile money ou carte sans compte bancaire désigné n’enregistre aucun mouvement de trésorerie : un avertissement l’indique — désignez le compte dans Trésorerie. Les encaissements en espèces vont à la Caisse automatiquement.'],
   ['Prestations', 'Catalogue de prestations et tarifs, sous-module du module Client. Aucun stock : Lite est réservé aux services.'],
-  ['Fournisseur', 'Fournisseurs (avec termes de paiement), factures fournisseurs, décaissements, relevés et saisie par photo.'],
-  ['Trésorerie', 'Comptes bancaires et de caisse, mouvements (lecture seule), grand livre (consultation et saisie d’écriture équilibrée), rapprochement bancaire et états financiers.'],
-  ['Dépenses', 'Dépenses des employés uniquement, avec approbations et remboursements.'],
+  ['Fournisseur', 'Fournisseurs (avec termes de paiement), factures fournisseurs, décaissements, relevés et saisie par photo. Un décaissement par virement, mobile money ou carte sans compte bancaire désigné n’enregistre aucun mouvement de trésorerie : un avertissement l’indique.'],
+  ['Trésorerie', 'Comptes bancaires et de caisse, mouvements (lecture seule), grand livre (consultation et saisie d’écriture équilibrée), rapprochement bancaire et états financiers. Un décaissement en espèces est refusé quand le solde de la caisse est insuffisant : la caisse ne devient jamais négative — enregistrez d’abord le solde d’ouverture ou un encaissement.'],
+  ['Dépenses', 'Dépenses des employés uniquement, avec approbations et remboursements. Un remboursement est refusé pour une dépense déjà payée à sa création (aucune charge approuvée à rembourser), et le total remboursé ne peut pas dépasser le montant approuvé. Une dépense déjà approuvée, remboursée ou rejetée ne peut pas être approuvée de nouveau.'],
   ['TVA', 'Taux choisi à l’inscription : 0 %, 18 % (par défaut) ou taux personnalisé. Les factures affichent le montant hors taxes, la TVA et le total TTC.'],
   ['Modes de paiement', 'Espèces, virement, mobile money (TMoney / Flooz), carte bancaire et chèque — avec numéro et banque du chèque quand le paiement est fait par chèque.'],
   ['Employés', 'Annuaire des employés dans le module Dépenses. Un employé peut être lié à son compte utilisateur, si vous le souhaitez — aucune liaison automatique n’est imposée.'],
@@ -15,7 +15,7 @@ const features = [
   ['Reçus et rapports', 'Rapport du jour, reçus, relevé du solde dû par client, état de résultat et bilan. Impression ou enregistrement en PDF.'],
   ['Clôture d’exercice', 'Clôture et réouverture d’exercice, sans double-compte.'],
   ['Hors connexion', 'Ventes et dépenses mises en attente sur l’appareil sans réseau, puis synchronisées au retour de la connexion.'],
-  ['Réglages', 'Informations de l’entreprise, langue et devise d’affichage, utilisateurs, abonnement, sécurité (changement de mot de passe, sessions), installation sur l’écran d’accueil du téléphone.'],
+  ['Réglages', 'Informations de l’entreprise, langue et devise d’affichage, utilisateurs, abonnement (l’essai gratuit s’y affiche avec ses dates et un montant de 0 ; le nom du forfait s’affiche pour les abonnements payants), sécurité (changement de mot de passe, sessions), installation sur l’écran d’accueil du téléphone.'],
 ];
 
 const plans = [
