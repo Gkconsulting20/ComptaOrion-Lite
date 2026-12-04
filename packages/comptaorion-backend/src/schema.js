@@ -65,6 +65,38 @@ export const entreprises = pgTable('entreprises', {
   updatedAt: timestamp('updated_at').defaultNow(),
 });
 
+// Pool de démonstrations instantanées (3 déc. 2026, décision de Cap) :
+// entreprises démo pré-créées (exercice 2025 complet + clôture) en
+// attente d'attribution. Une ligne par entreprise démo en stock ;
+// `disponible` tant qu'aucun visiteur ne l'a reçue, `attribuee`
+// ensuite. La démo attribuée reste une démo jetable ordinaire (purge
+// à 7 jours, comme toute démo) ; la ligne du pool est supprimée avec
+// l'entreprise (DELETE_BY_ENTREPRISE_ID, services/trialLifecycle.js).
+// Une démo disponible n'est JAMAIS purgée (findPurgeCandidates
+// l'exclut) : c'est du stock, pas une démo utilisée.
+// Migration (base live, au déploiement) :
+//   CREATE TABLE demo_pool (id SERIAL PRIMARY KEY,
+//     entreprise_id INTEGER NOT NULL REFERENCES entreprises(id),
+//     user_id INTEGER NOT NULL REFERENCES users(id),
+//     statut VARCHAR(20) NOT NULL DEFAULT 'disponible',
+//     attributed_at TIMESTAMP, attributed_ip VARCHAR(45),
+//     created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW());
+//   CREATE UNIQUE INDEX demo_pool_entreprise_unique ON demo_pool (entreprise_id);
+//   CREATE INDEX demo_pool_statut_created_idx ON demo_pool (statut, created_at);
+export const demoPool = pgTable('demo_pool', {
+  id: serial('id').primaryKey(),
+  entrepriseId: integer('entreprise_id').references(() => entreprises.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  statut: varchar('statut', { length: 20 }).notNull().default('disponible'), // disponible, attribuee
+  attributedAt: timestamp('attributed_at'),
+  attributedIp: varchar('attributed_ip', { length: 45 }),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+}, (table) => ({
+  entrepriseUnique: uniqueIndex('demo_pool_entreprise_unique').on(table.entrepriseId),
+  statutCreeIdx: index('demo_pool_statut_created_idx').on(table.statut, table.createdAt),
+}));
+
 export const liteIdempotency = pgTable('lite_idempotency', {
   entrepriseId: integer('entreprise_id').notNull(),
   idempotencyKey: varchar('idempotency_key', { length: 128 }).notNull(),

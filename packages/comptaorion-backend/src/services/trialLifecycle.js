@@ -195,6 +195,13 @@ const DELETE_BY_ENTREPRISE_ID = [
   'approvals_depenses',
   'ajustements_tiers',
   'historique_emails',
+  // Rapprochements : les LIGNES avant la trésorerie (3 déc. 2026) —
+  // elles référencent transactions_tresorerie (transaction_id, sans
+  // ON DELETE CASCADE). En revanche rapprochements_bancaires reste
+  // APRÈS la trésorerie : les transactions le référencent
+  // (rapprochement_id) — l'ordre est lignes → transactions →
+  // rapprochements.
+  'rapprochement_lignes_bancaires',
   'transactions_tresorerie',
   'audit_logs',
   'audit_connexions',
@@ -235,7 +242,6 @@ const DELETE_BY_ENTREPRISE_ID = [
   'immobilisations',
   'categories_immobilisations',
   // Trésorerie et comptabilité.
-  'rapprochement_lignes_bancaires',
   'rapprochements_bancaires',
   'comptes_bancaires',
   'soldes_comptes',
@@ -255,6 +261,10 @@ const DELETE_BY_ENTREPRISE_ID = [
   'factures_abonnement',
   'abonnements',
   'saas_clients',
+  // Pool de démos instantanées (3 déc. 2026) : la ligne du pool est
+  // supprimée avec l'entreprise démo (attribuée ou non — une démo
+  // disponible purgée par erreur ne laisserait pas de ligne orpheline).
+  'demo_pool',
   'users',
 ];
 
@@ -348,6 +358,11 @@ export async function findPurgeCandidates(params, now = new Date(), executor = d
     FROM entreprises e
     LEFT JOIN saas_clients sc ON sc.entreprise_id = e.id
     WHERE e.id <> ${PLATFORM_OWNER_ENTREPRISE_ID}
+    -- Pool de démos instantanées (3 déc. 2026) : une démo DISPONIBLE
+    -- en stock n'est jamais purgée — c'est du matériel de
+    -- démonstration, pas une démo utilisée (cf. demoPool.js).
+    AND NOT EXISTS (SELECT 1 FROM demo_pool dp
+      WHERE dp.entreprise_id = e.id AND dp.statut = 'disponible')
     ORDER BY e.created_at ASC
   `).then((r) => r?.rows || r || []);
   const candidats = [];

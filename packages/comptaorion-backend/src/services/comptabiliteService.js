@@ -117,13 +117,17 @@ export async function getCompteById(compteId, executor = db, cache = null) {
   return compte;
 }
 
-export async function generateNumeroEcriture(entrepriseId, journalCode, executor = db, cache = null) {
+export async function generateNumeroEcriture(entrepriseId, journalCode, executor = db, cache = null, dateEcriture = null) {
   // Le préfixe n'est pas utilisé dans le numéro retourné
   // (journalCode-année-compteur). Avec un cache, il n'est lu qu'une fois
   // par transaction ; sans cache, le comportement est inchangé (lu à
   // chaque appel). Le COUNT, lui, reste calculé à chaque appel : la
   // numérotation séquentielle doit refléter les écritures déjà insérées
   // dans cette transaction.
+  // NE PAS SUPPRIMER cette lecture (3 déc. 2026) : elle est sans effet
+  // en production (préfixe ignoré) mais les tests sur base factice
+  // comptent les SELECT dans l'ordre — la retirer décale toute la file
+  // et casse lite-sale / remboursement (compte 47).
   let prefix;
   if (cache) {
     if (!cache.parametresLus) {
@@ -141,7 +145,10 @@ export async function generateNumeroEcriture(entrepriseId, journalCode, executor
     prefix = params[0]?.prefixeEcritures || 'EC';
   }
   void prefix;
-  const year = new Date().getFullYear();
+  // Année = celle de LA DATE DE L'ÉCRITURE (démo 2025, 3 déc. 2026) :
+  // compter sur l'année courante donnait le même numéro
+  // (XX-2026-00001) à toutes les écritures d'un exercice antérieur.
+  const year = dateEcriture ? new Date(dateEcriture).getFullYear() : new Date().getFullYear();
   
   const count = await executor.select({ count: sql`COUNT(*)` })
     .from(ecritures)
@@ -174,7 +181,7 @@ export async function createEcritureComptable(params) {
   } = params;
 
   const journal = await getOrCreateJournal(entrepriseId, journalCode, journalNom, journalType, executor, cache);
-  const numeroEcriture = await generateNumeroEcriture(entrepriseId, journalCode, executor, cache);
+  const numeroEcriture = await generateNumeroEcriture(entrepriseId, journalCode, executor, cache, dateEcriture);
 
   if (!Array.isArray(lignes) || lignes.length < 2) {
     throw new Error('Une écriture comptable doit contenir au moins deux lignes');
@@ -309,14 +316,29 @@ export async function createEcritureFactureAchat(params) {
     totalTVA = 0,
     totalTTC,
     montantPending = 0,
-    ecartPrix = 0
+    ecartPrix = 0,
+    // Compte de charge de l'achat (défaut historique : 601 achats de
+    // marchandises). Lite = services uniquement : un fournisseur de
+    // services se comptabilise en 61/62 (ex. loyer 613, télécom 625,
+    // fournitures 6053) — l'appelant précise le compte, sinon 601.
+    compteAchatsNumero = null,
+    // Exécuteur (transaction du seed démo) et cache des comptes — sans
+    // eux, l'écriture sortait de la transaction (écritures sur `db`
+    // global, non annulées en cas d'échec du seed).
+    executor = db,
+    cache = null,
   } = params;
 
-  const compte401 = fournisseurCompteId ? await getCompteById(fournisseurCompteId) : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.FOURNISSEURS);
-  const compte408 = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.FOURNISSEURS_FACTURES_NON_PARVENUES);
-  const compteTVA = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.TVA_DEDUCTIBLE);
-  const compteEcarts = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ECARTS_PRIX);
-  const compteAchats = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ACHATS_MARCHANDISES);
+  const compte401 = fournisseurCompteId ? await getCompteById(fournisseurCompteId, executor, cache) : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.FOURNISSEURS, executor, cache);
+  const compte408 = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.FOURNISSEURS_FACTURES_NON_PARVENUES, executor, cache);
+  const compteTVA = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.TVA_DEDUCTIBLE, executor, cache);
+  const compteEcarts = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ECARTS_PRIX, executor, cache);
+  const compteAchats = await getCompteByNumero(
+    entrepriseId,
+    compteAchatsNumero || COMPTES_SYSCOHADA.ACHATS_MARCHANDISES,
+    executor,
+    cache,
+  );
 
   const ecrituresLignes = [];
 
@@ -388,7 +410,9 @@ export async function createEcritureFactureAchat(params) {
     libelle: `Facture ${numeroFacture} - ${fournisseurNom}`,
     numeroPiece: numeroFacture,
     lignes: ecrituresLignes,
-    valide: false
+    valide: false,
+    executor,
+    cache,
   });
 }
 
@@ -798,7 +822,12 @@ export async function createEcriturePaiementImpot(params) {
     typeImpot,
     montant,
     periode,
-    modePaiement = 'virement'
+    modePaiement = 'virement',
+    // Exécuteur (transaction du seed démo) et cache — sans eux,
+    // l'écriture sortait de la transaction (même correctif que
+    // createEcritureFactureAchat, 3 déc. 2026).
+    executor = db,
+    cache = null,
   } = params;
 
   const journalCode = modePaiement === 'especes' ? JOURNAL_CODES.CAISSE : JOURNAL_CODES.BANQUE;
@@ -806,13 +835,13 @@ export async function createEcriturePaiementImpot(params) {
 
   // Pour TVA: débiter le compte 4434 (TVA due à l'État) pour solder la dette fiscale
   // Pour autres impôts: débiter le compte 44 (État et collectivités)
-  const compteImpot = typeImpot === 'tva' 
-    ? await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ETAT_TVA_DUE)
-    : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ETAT_IMPOTS);
-  
-  const compteTresorerie = modePaiement === 'especes' 
-    ? await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.CAISSE)
-    : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.BANQUE);
+  const compteImpot = typeImpot === 'tva'
+    ? await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ETAT_TVA_DUE, executor, cache)
+    : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ETAT_IMPOTS, executor, cache);
+
+  const compteTresorerie = modePaiement === 'especes'
+    ? await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.CAISSE, executor, cache)
+    : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.BANQUE, executor, cache);
 
   const ecrituresLignes = [];
 
@@ -848,7 +877,9 @@ export async function createEcriturePaiementImpot(params) {
     libelle: `Paiement ${typeImpot.toUpperCase()} - ${periode}`,
     numeroPiece: reference,
     lignes: ecrituresLignes,
-    valide: false
+    valide: false,
+    executor,
+    cache,
   });
 }
 

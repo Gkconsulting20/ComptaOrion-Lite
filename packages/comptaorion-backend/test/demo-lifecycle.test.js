@@ -30,7 +30,102 @@ test('démo : statut actif → accès autorisé, trialEndsAt null (jamais expuls
   });
 });
 
+test('identifiants démo : numéros fournisseur et facture d’achat (2025)', () => {
+  const a = buildDemoIdentifiers(12);
+  assert.equal(a.supplierNumber(1), 'DEMO-12-FOU-001');
+  assert.equal(a.purchaseInvoiceNumber(1), 'FACT-ACH-2025-12-0001');
+  assert.notEqual(a.purchaseInvoiceNumber(1), buildDemoIdentifiers(13).purchaseInvoiceNumber(1));
+});
+
+// ---------------------------------------------------------------------------
+// Pool de démos instantanées (3 déc. 2026) — base factice.
+// ---------------------------------------------------------------------------
+const { assignPooledDemo } = await import('../src/services/demoPool.js');
+
+function fakePoolTx({ selects, updatedRow }) {
+  const inserts = [];
+  const updates = [];
+  let selectIndex = 0;
+  const chain = {
+    from: () => chain,
+    where: () => chain,
+    orderBy: () => chain,
+    limit: () => chain,
+    for: async () => selects[selectIndex++] || [],
+    then: (resolve, reject) => Promise.resolve(selects[selectIndex++] || []).then(resolve, reject),
+  };
+  const tx = {
+    inserts,
+    updates,
+    select: () => chain,
+    insert: (table) => ({
+      values: (rows) => { inserts.push({ table, rows }); return {}; },
+    }),
+    update: (table) => ({
+      set: (values) => {
+        updates.push({ table, values });
+        return { where: () => ({ returning: async () => [updatedRow] }) };
+      },
+    }),
+    transaction: async (cb) => cb(tx),
+  };
+  return tx;
+}
+
+test('pool démo : stock vide → assignPooledDemo retourne null (repli génération)', async () => {
+  const tx = fakePoolTx({ selects: [[]], updatedRow: null });
+  const result = await assignPooledDemo({ ipAddress: '203.0.113.9', executor: tx });
+  assert.equal(result, null);
+});
+
+test('pool démo : attribution marque la ligne attribuee et crée la session', async () => {
+  const poolRow = { id: 7, entrepriseId: 42, userId: 99, statut: 'disponible' };
+  const entreprise = { id: 42, nom: 'Entreprise de démonstration (services)', isDemo: true };
+  const demoUser = { id: 99, username: 'demo_abc', email: 'demo-abc@demo.comptaorion.com', nom: 'Démonstration', prenom: '', role: 'admin', entrepriseId: 42 };
+  const tx = fakePoolTx({ selects: [[poolRow], [entreprise], [demoUser]], updatedRow: { ...poolRow, statut: 'attribuee' } });
+  const result = await assignPooledDemo({ ipAddress: '203.0.113.9', userAgent: 'test', executor: tx });
+  assert.ok(result, 'une démo doit être attribuée');
+  assert.equal(result.fromPool, true);
+  assert.equal(result.entreprise.id, 42);
+  assert.equal(result.user.id, 99);
+  assert.equal(typeof result.token, 'string');
+  assert.equal(typeof result.refreshToken, 'string');
+  const poolUpdate = tx.updates.find((u) => String(u.table?.name || u.table).includes('demo_pool') || u.values?.statut === 'attribuee');
+  assert.ok(poolUpdate, 'la ligne du pool doit être marquée attribuee');
+  assert.equal(poolUpdate.values.statut, 'attribuee');
+  assert.equal(poolUpdate.values.attributedIp, '203.0.113.9');
+  assert.ok(tx.inserts.length >= 2, 'session + audit de connexion attendus');
+});
+
+test('suppression : la ligne du pool est supprimée avec l’entreprise démo', async () => {
+  const seen = [];
+  const fakeTx = {
+    execute: async (query) => {
+      seen.push(JSON.stringify(query?.queryChunks ?? query));
+      return { rowCount: 0, rows: [] };
+    },
+  };
+  await deleteEnterpriseData(fakeTx, 42, 'demo-test@demo.comptaorion.com');
+  const sqlText = seen.join('\n');
+  assert.ok(sqlText.includes('demo_pool'), 'demo_pool doit être supprimée avec l’entreprise');
+});
+
+test('purge : une démo disponible en stock n’est jamais candidate (SQL)', async () => {
+  const queries = [];
+  const fakeExecutor = {
+    execute: async (query) => {
+      queries.push(JSON.stringify(query?.queryChunks ?? query));
+      return { rows: [] };
+    },
+  };
+  await findPurgeCandidates(PARAMS, NOW, fakeExecutor);
+  const sqlText = queries.join('\n');
+  assert.ok(sqlText.includes('demo_pool'), 'la sélection des candidats doit exclure le stock du pool');
+  assert.ok(sqlText.includes("dp.statut = 'disponible'"), 'seules les démos disponibles sont exclues');
+});
+
 test('identifiants démo : préfixés par entreprise, jamais nus (R1)', () => {
+
   const a = buildDemoIdentifiers(12);
   const b = buildDemoIdentifiers(13);
   assert.equal(a.clientNumber(1), 'DEMO-12-CLI-001');
