@@ -10,6 +10,7 @@ import LiteApp from '@/LiteApp.jsx';
 import { ResetPassword } from '@/pages/ResetPassword.jsx';
 // @ts-expect-error Legacy JSX source has no standalone TypeScript declaration.
 import CommercialPortal from '@/CommercialPortal.jsx';
+// @ts-expect-error Legacy JSX source has no standalone TypeScript declaration.
 import UserGuide from '@/UserGuide.jsx';
 import NotFound from '@/pages/not-found';
 import {

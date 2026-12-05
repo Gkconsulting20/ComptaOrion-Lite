@@ -4,14 +4,15 @@
    (5,09 crème / 5,58 carte). Le corail clair reste pour les usages sur
    fond sombre (marque de la barre latérale). */
 :root {
+  /* Refonte 5 déc. 2026 : fond blanc (le beige crème est abandonné). */
   --lite-ink: #172326;
-  --lite-paper: #f8f2e8;
-  --lite-card: #fffdf8;
+  --lite-paper: #ffffff;
+  --lite-card: #ffffff;
   --lite-coral: #b8442a;
   --lite-coral-bright: #e66b52;
   --lite-mint: #b8d8c3;
   --lite-sand: #e8c995;
-  --lite-line: #e5ddd0;
+  --lite-line: #e6e2dc;
   --lite-muted: #5b6a67;
   --lite-metric-label: #46524e;
 }
@@ -181,7 +182,7 @@
   border-bottom: 1px solid var(--lite-line);
   padding: 0 clamp(18px, 4vw, 60px);
   color: var(--lite-muted);
-  background: rgb(248 242 232 / 94%);
+  background: rgb(255 255 255 / 94%);
   font-size: 12px;
   backdrop-filter: blur(12px);
 }
@@ -287,15 +288,16 @@
 }
 .hero-metric {
   margin-bottom: 20px;
+  border: 1px solid var(--lite-line);
   border-radius: 18px;
   padding: 30px 32px;
-  color: var(--lite-paper);
-  background: var(--lite-ink);
+  color: var(--lite-ink);
+  background: var(--lite-card);
 }
 .hero-metric span,
 .hero-metric small {
   display: block;
-  color: #aebbb6;
+  color: var(--lite-muted);
   font-size: 12px;
 }
 .hero-metric strong {
@@ -330,6 +332,12 @@
 .sand { background: var(--lite-sand); }
 .ink { background: #d3deda; }
 .mint { background: var(--lite-mint); }
+/* Refonte 5 déc. 2026 : les cartes de chiffres sont blanches, chiffres
+   noirs lisibles — les pastels sont abandonnés. */
+.metric-card.coral,
+.metric-card.sand,
+.metric-card.ink,
+.metric-card.mint { background: var(--lite-card); }
 .section-title {
   display: flex;
   align-items: center;
@@ -377,6 +385,12 @@
   font-weight: 700;
 }
 .action-grid button.photo-entry-action b { background: var(--lite-coral); }
+.action-grid button.primary {
+  border-color: var(--lite-coral);
+  color: #fff;
+  background: var(--lite-coral);
+}
+.action-grid button.primary b { color: #fff; background: rgb(255 255 255 / 25%); }
 .action-grid b {
   display: grid;
   width: 30px;
@@ -588,8 +602,14 @@
   background: #f3c1b5;
 }
 .search-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
   margin-bottom: 16px;
 }
+.search-row input { flex: 1; min-width: 0; }
+.search-row .primary { flex: none; }
 .search-row input,
 .lite-form input,
 .lite-form select,
@@ -781,6 +801,18 @@
 .empty-state strong {
   color: var(--lite-ink);
 }
+/* Totaux de liste, filtres et montants (refonte 5 déc. 2026). */
+.list-total { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; color: var(--lite-muted); font-size: 12px; }
+.list-total span:last-child { color: var(--lite-ink); font-weight: 700; }
+.filter-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.filter-chips .chip { border: 1px solid var(--lite-line); border-radius: 999px; padding: 7px 12px; color: var(--lite-ink); background: #fff; font: 600 12px 'DM Sans', sans-serif; cursor: pointer; }
+.filter-chips .chip.active { border-color: var(--lite-ink); color: #fff; background: var(--lite-ink); }
+.amount-in { color: #2e7748; }
+.amount-out { color: var(--lite-coral); }
+.lite-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; border: 1px solid #e8b4a8; border-radius: 10px; padding: 12px 14px; color: #7c2d1e; background: #fdf0ec; font-size: 13px; }
+.lite-error-card { display: grid; gap: 10px; justify-items: start; margin: 24px 0; border: 1px solid #e8b4a8; border-radius: 14px; padding: 22px; color: var(--lite-ink); background: #fdf0ec; }
+.lite-error-card span { color: var(--lite-muted); font-size: 13px; }
+.today-date { margin: 0 0 14px; color: var(--lite-muted); font: 600 12px 'Space Grotesk', sans-serif; letter-spacing: 1.2px; text-transform: uppercase; }
 .lite-toast {
   position: fixed;
   bottom: 25px;
@@ -1174,11 +1206,12 @@
   .lite-topbar > div:first-child { font-size: 11px; }
   .lite-content { padding: 30px 16px 85px; }
   .lite-page-head { margin-bottom: 27px; }
-  .lite-page-head .primary { min-width: 42px; padding: 0 12px; font-size: 0; }
-  .lite-page-head .primary:first-letter { font-size: 20px; }
   .metric-grid { grid-template-columns: 1fr 1fr; }
   .metric-card { min-height: 88px; }
   .metric-card strong { font-size: 19px; }
+  .module-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .module-tabs::-webkit-scrollbar { display: none; }
+  .module-tabs button { flex: none; }
   .test-report-overview { grid-template-columns: 1fr 1fr; }
   .test-report-run { grid-column: 1 / -1; }
   .test-report-group summary { align-items: flex-start; padding: 13px; }
@@ -1206,7 +1239,7 @@
   }
   .lite-bottom-nav::-webkit-scrollbar { display: none; }
   .lite-bottom-nav button {
-    flex: 0 0 52px;
+    flex: 1 1 0;
     display: grid;
     gap: 3px;
     place-items: center;
@@ -1259,6 +1292,7 @@
   .auth-fields-grid { grid-template-columns: 1fr; gap: 12px; }
 }
 @media (max-width: 520px) {
+  .metric-grid { grid-template-columns: 1fr; }
   .lite-modal { padding: 18px; }
   .item-numbers { grid-template-columns: 80px minmax(0, 1fr); }
   .line-subtotal {
@@ -1434,7 +1468,7 @@
   background: rgb(23 35 38 / 10%);
 }
 
-/* Bouton « Essayer la démo » (page de connexion, secondaire). */
+/* Bouton secondaire de la page de connexion (la connexion ; la démo utilise .auth-submit, bouton principal rouge). */
 .auth-demo {
   display: flex;
   min-height: 48px;

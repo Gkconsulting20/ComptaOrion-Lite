@@ -29,6 +29,7 @@ export function Login({ onLoginSuccess, initialMessage = '', initialMode = 'logi
   const [error, setError] = useState(initialMessage);
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
   // Vérification e-mail par code à 6 chiffres (28 nov. 2026) : après
   // l'inscription, et quand la connexion est refusée avec
   // EMAIL_NOT_VERIFIED. Code valable 15 minutes ; renvoi après 60 s
@@ -193,7 +194,7 @@ export function Login({ onLoginSuccess, initialMessage = '', initialMode = 'logi
   // login (trialEndsAt null : LiteApp ne déconnecte pas la démo).
   const handleDemo = async () => {
     setError('');
-    setLoading(true);
+    setDemoLoading(true);
     try {
       const data = await api.post('/auth/demo', {});
       localStorage.setItem('token', data.token);
@@ -207,7 +208,7 @@ export function Login({ onLoginSuccess, initialMessage = '', initialMode = 'logi
     } catch (requestError) {
       setError(requestError.message || 'Impossible de créer la démonstration');
     } finally {
-      setLoading(false);
+      setDemoLoading(false);
     }
   };
 
@@ -245,9 +246,9 @@ export function Login({ onLoginSuccess, initialMessage = '', initialMode = 'logi
               <label>Mot de passe
                 <input data-testid="input-password" type="password" autoComplete="current-password" value={formData.password} onChange={(event) => setFormData({ ...formData, password: event.target.value })} required />
               </label>
-              <button className="auth-submit" type="submit" disabled={loading}>{loading ? 'Connexion…' : 'Se connecter'}<span aria-hidden="true">→</span></button>
-              <button className="auth-demo" type="button" disabled={loading} onClick={handleDemo}>Essayer la démo</button>
+              <button className="auth-submit" type="button" disabled={loading || demoLoading} onClick={handleDemo}>{demoLoading ? 'Ouverture de la démo…' : 'Essayer la démo'}<span aria-hidden="true">→</span></button>
               <p className="auth-demo-note">Une entreprise fictive, prête en quelques secondes — sans compte, sans engagement.</p>
+              <button className="auth-demo" type="submit" disabled={loading || demoLoading}>{loading ? 'Connexion…' : 'Se connecter'}</button>
               <button className="auth-quiet-link" type="button" onClick={() => changeMode('forgot')}>Mot de passe oublié ?</button>
               <div className="auth-switch">Pas encore de compte ? <button type="button" onClick={() => changeMode('register')}>Créer un compte</button></div>
             </form>
