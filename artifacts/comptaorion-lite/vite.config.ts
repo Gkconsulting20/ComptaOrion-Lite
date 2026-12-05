@@ -21,6 +21,23 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const requestUrl = new URL(event.request.url);
   if (event.request.method !== 'GET' || requestUrl.pathname.startsWith('/api')) return;
+  if (requestUrl.origin !== self.location.origin) return;
+  // Navigations : network-first — une nouvelle version déployée doit être
+  // vue immédiatement. Un shell gardé en cache-first faisait survivre
+  // l'ancienne interface (avant le regroupement du 3 déc.) après déploiement.
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).then(response => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then(cache => cache.put(event.request, copy));
+        }
+        return response;
+      }).catch(() => caches.match(event.request)),
+    );
+    return;
+  }
+  // Statics (assets hashés, noms immuables) : cache-first.
   event.respondWith(caches.match(event.request).then(cached => cached || fetch(event.request).then(response => {
     if (!response.ok) return response;
     const copy = response.clone();
