@@ -1291,7 +1291,20 @@ export const parametresComptables = pgTable('parametres_comptables', {
   
   // Archivage
   archiverApresNJours: integer('archiver_apres_n_jours').default(365),
-  
+
+  // Comptes du grand livre utilisés par les écritures automatiques.
+  // L'utilisateur définit ses codes (règle Cap, 11 déc. 2026) : le
+  // logiciel ne bloque aucun code. Seuls les écarts aux défauts
+  // SYSCOHADA sont stockés, en JSON { clé: numéro } — voir
+  // services/accountingSettings.js pour les clés et défauts.
+  comptesConfigurables: jsonb('comptes_configurables').default({}),
+  // Comportements de trésorerie configurables par entreprise.
+  // Défauts = comportement historique : avertir sans bloquer quand
+  // aucun compte bancaire n'est désigné (virement/mobile/carte), et
+  // autoriser le découvert bancaire.
+  exigerCompteBancaire: boolean('exiger_compte_bancaire').default(false),
+  bloquerDecouvertBancaire: boolean('bloquer_decouvert_bancaire').default(false),
+
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
 });

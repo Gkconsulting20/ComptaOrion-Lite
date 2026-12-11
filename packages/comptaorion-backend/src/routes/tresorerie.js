@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { transactionsTresorerie, comptesBancaires, factures, facturesAchat, employes, comptesComptables, rapprochementsBancaires, ecritures } from '../schema.js';
 import { eq, and, like, inArray, or, ne, notInArray, between, sql } from 'drizzle-orm';
 import { createEcritureComptable } from '../services/comptabiliteService.js';
+import { accountCode, loadAccountingSettings } from '../services/accountingSettings.js';
 
 const router = Router();
 
@@ -367,14 +368,13 @@ router.delete('/comptes/:id', async (req, res) => {
   }
 });
 
-// GET comptes comptables classe 5 (trésorerie)
+// GET comptes comptables du plan de l'entreprise (rattachement d'un
+// compte de trésorerie) : aucun code bloqué, pas de filtre de classe.
 router.get('/comptes-comptables', async (req, res) => {
   try {
     const comptes = await db.select().from(comptesComptables)
-      .where(and(
-        eq(comptesComptables.entrepriseId, req.entrepriseId),
-        like(comptesComptables.numero, '5%')
-      ));
+      .where(eq(comptesComptables.entrepriseId, req.entrepriseId))
+      .orderBy(comptesComptables.numero);
     
     res.json(comptes);
   } catch (err) {
@@ -635,7 +635,8 @@ router.put('/rapprochements/:id/valider', async (req, res) => {
 
 // POST /api/tresorerie/solde-ouverture-caisse
 // Saisit le solde d'ouverture de caisse d'une entreprise Lite : écriture
-// D 57 Caisse / C 101 Capital social, validée. Sans elle, la caisse finale
+// D compte de caisse configuré (défaut 57) / C compte de capital
+// configuré (défaut 101), validée. Sans elle, la caisse finale
 // n'est pas vérifiable et le bilan montre une caisse créditrice dès la
 // première dépense. Un seul solde d'ouverture par entreprise (409 sinon).
 router.post('/solde-ouverture-caisse', async (req, res) => {
@@ -659,6 +660,7 @@ router.post('/solde-ouverture-caisse', async (req, res) => {
       return res.status(409).json({ success: false, message: 'Un solde d’ouverture de caisse existe déjà pour cette entreprise.' });
     }
 
+    const settings = await loadAccountingSettings(req.entrepriseId, db);
     const ecriture = await createEcritureComptable({
       entrepriseId: req.entrepriseId,
       journalCode: 'CA',
@@ -668,8 +670,8 @@ router.post('/solde-ouverture-caisse', async (req, res) => {
       libelle: libelle ? String(libelle) : 'Solde d’ouverture de caisse',
       numeroPiece: 'OUV-CAISSE',
       lignes: [
-        { numeroCompte: '57', debit: montantNumerique, credit: 0, libelle: 'Solde d’ouverture de caisse' },
-        { numeroCompte: '101', debit: 0, credit: montantNumerique, libelle: 'Capital — solde d’ouverture de caisse' },
+        { numeroCompte: accountCode(settings, 'caisse'), debit: montantNumerique, credit: 0, libelle: 'Solde d’ouverture de caisse' },
+        { numeroCompte: accountCode(settings, 'capital'), debit: 0, credit: montantNumerique, libelle: 'Capital — solde d’ouverture de caisse' },
       ],
       valide: true,
     });

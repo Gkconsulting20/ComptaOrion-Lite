@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { comptesComptables, ecritures, lignesEcritures } from '../schema.js';
 import { buildFinancialStatements } from '../services/financialStatements.js';
 import { findLatestActiveOpening } from '../services/bilanApresCloture.js';
+import { loadAccountingSettings } from '../services/accountingSettings.js';
 
 const router = express.Router();
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -74,7 +75,9 @@ router.get('/', async (req, res) => {
         eq(comptesComptables.entrepriseId, entrepriseId),
         gte(ecritures.dateEcriture, dateDebut),
         lte(ecritures.dateEcriture, dateFin),
-        sql`LEFT(${comptesComptables.numero}, 1) IN ('6', '7')`,
+        // Pas de filtre de classe ici : un compte de charge/produit
+        // configuré hors classes 6/7 doit entrer dans le résultat
+        // (filtrage dans buildFinancialStatements).
       ))
       .groupBy(comptesComptables.id, comptesComptables.numero, comptesComptables.nom);
 
@@ -104,12 +107,14 @@ router.get('/', async (req, res) => {
       ).length,
     };
 
+    const settings = await loadAccountingSettings(entrepriseId, db);
     return res.json(buildFinancialStatements({
       balanceRows,
       incomeRows,
       dateDebut,
       dateFin,
       quality,
+      settings,
     }));
   } catch (error) {
     console.error('Erreur de génération des états financiers:', error.message);

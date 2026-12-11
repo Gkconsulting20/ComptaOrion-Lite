@@ -16,7 +16,8 @@
 // Correction : tout encaissement de facture passe par
 // enregistrerEncaissementTresorerie, qui retrouve ou crée le compte de
 // trésorerie « Caisse » de l'entreprise (type 'caisse', lié au compte
-// comptable 57 quand il existe) pour les espèces. Les chèques restent
+// de caisse configuré — défaut 57 — quand il existe) pour les espèces.
+// Les chèques restent
 // exclus : ils n'alimentent la trésorerie qu'au dépôt
 // (POST /cheques-clients/:id/depot). Un virement sans compte bancaire
 // désigné n'écrit toujours rien (aucun compte inventé) : l'entreprise
@@ -26,16 +27,65 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { comptesBancaires, transactionsTresorerie } from '../schema.js';
 import { getCompteByNumero } from './comptabiliteService.js';
+import { accountCode, loadAccountingSettings } from './accountingSettings.js';
 
 const NOM_COMPTE_CAISSE = 'Caisse';
 
 /**
  * Compte de trésorerie « Caisse » de l'entreprise (type 'caisse').
- * Créé à la demande, lié au compte comptable 57 quand il existe — ce
+ * Créé à la demande, lié au compte de caisse configuré (défaut 57)
+ * quand il existe — ce
  * n'est pas un compte comptable inventé, juste le compte de trésorerie
  * qui permet au module Trésorerie d'afficher les espèces.
  */
-export async function getOrCreateCaisseAccount({ entrepriseId, executor = db }) {
+// Modes qui exigent un compte bancaire désigné quand le réglage
+// « exiger un compte bancaire » est actif : tout sauf espèces (caisse
+// automatique) et chèque (trésorerie au dépôt/débit).
+export function modeExigeCompteBancaire(modePaiement) {
+  return Boolean(modePaiement) && !['especes', 'cheque'].includes(modePaiement);
+}
+
+// Réglages de comportement de trésorerie, par entreprise (Réglages) :
+// - exigerCompteBancaire (défaut non) : virement / mobile money /
+//   carte sans compte désigné est refusé au lieu d'être seulement
+//   signalé sans mouvement ;
+// - bloquerDecouvertBancaire (défaut non) : un décaissement qui
+//   rendrait un compte bancaire négatif est refusé. La caisse, elle,
+//   ne devient jamais négative, réglage ou non.
+// Les routes appellent ce contrôle AVANT toute écriture pour ne pas
+// laisser d'enregistrement partiel ; les services ci-dessous le
+// répètent en défense en profondeur.
+export async function assertTreasuryBehavior({
+  entrepriseId,
+  montant,
+  modePaiement,
+  compteBancaireId = null,
+  direction = 'decaissement',
+  executor = db,
+  settings = null,
+}) {
+  const reglages = settings || await loadAccountingSettings(entrepriseId, executor);
+  if (reglages.exigerCompteBancaire && modeExigeCompteBancaire(modePaiement) && !compteBancaireId) {
+    throw Object.assign(new Error(
+      'Compte bancaire requis : vos réglages exigent de désigner un compte bancaire pour un paiement par virement, mobile money ou carte.',
+    ), { status: 400 });
+  }
+  if (direction === 'decaissement' && reglages.bloquerDecouvertBancaire && compteBancaireId) {
+    const [compte] = await executor.select().from(comptesBancaires).where(and(
+      eq(comptesBancaires.id, Number(compteBancaireId)),
+      eq(comptesBancaires.entrepriseId, entrepriseId),
+      eq(comptesBancaires.actif, true),
+    )).limit(1);
+    if (compte && compte.type !== 'caisse' && Number(compte.soldeActuel || 0) < Number(montant)) {
+      throw Object.assign(new Error(
+        'Découvert bancaire bloqué : le solde du compte désigné est insuffisant pour ce décaissement (réglage de l’entreprise).',
+      ), { status: 400 });
+    }
+  }
+  return reglages;
+}
+
+export async function getOrCreateCaisseAccount({ entrepriseId, executor = db, settings = null }) {
   const [existing] = await executor.select().from(comptesBancaires).where(and(
     eq(comptesBancaires.entrepriseId, entrepriseId),
     eq(comptesBancaires.type, 'caisse'),
@@ -43,7 +93,8 @@ export async function getOrCreateCaisseAccount({ entrepriseId, executor = db }) 
   )).orderBy(asc(comptesBancaires.id)).limit(1);
   if (existing) return existing;
 
-  const compteCaisse = await getCompteByNumero(entrepriseId, '57', executor);
+  const reglages = settings || await loadAccountingSettings(entrepriseId, executor);
+  const compteCaisse = await getCompteByNumero(entrepriseId, accountCode(reglages, 'caisse'), executor);
   const [created] = await executor.insert(comptesBancaires).values({
     entrepriseId,
     nomCompte: NOM_COMPTE_CAISSE,
@@ -84,6 +135,11 @@ export async function enregistrerEncaissementTresorerie({
   // qu'au dépôt (route /cheques-clients/:id/depot).
   if (modePaiement === 'cheque') return null;
 
+  const settings = await assertTreasuryBehavior({
+    entrepriseId, montant: amount, modePaiement, compteBancaireId,
+    direction: 'encaissement', executor,
+  });
+
   let compte;
   if (compteBancaireId) {
     [compte] = await executor.select().from(comptesBancaires).where(and(
@@ -95,10 +151,11 @@ export async function enregistrerEncaissementTresorerie({
       throw Object.assign(new Error('Compte bancaire introuvable'), { status: 400 });
     }
   } else if (modePaiement === 'especes') {
-    compte = await getOrCreateCaisseAccount({ entrepriseId, executor });
+    compte = await getOrCreateCaisseAccount({ entrepriseId, executor, settings });
   } else {
     // Virement, mobile money, carte sans compte désigné : on n'invente
     // pas de compte bancaire — l'entreprise doit rattacher le sien.
+    // (Réglage strict actif : assertTreasuryBehavior a déjà refusé.)
     return null;
   }
 
@@ -135,7 +192,8 @@ export async function enregistrerEncaissementTresorerie({
  * dépenses directes Lite (D charge / C 57) sortaient de la caisse sans
  * jamais alimenter le module Trésorerie — comme les encaissements avant
  * le correctif 79c0f51. Mêmes règles que les encaissements :
- * - espèces → compte « Caisse » (créé si besoin, lié au 57) ;
+ * - espèces → compte « Caisse » (créé si besoin, lié au compte de
+ *   caisse configuré, défaut 57) ;
  * - compte bancaire désigné → ce compte ;
  * - virement / mobile money / carte sans compte désigné → rien n'est
  *   écrit (aucun compte inventé) ;
@@ -148,8 +206,9 @@ export async function enregistrerEncaissementTresorerie({
  *
  * Garde-fou caisse (bug H) : un décaissement est refusé (erreur 400)
  * quand le solde de la caisse est insuffisant — la caisse ne devient
- * jamais négative. Les comptes bancaires ne sont pas concernés
- * (découvert = décision produit, à trancher par Cap).
+ * jamais négative. Pour les comptes bancaires, c'est le réglage
+ * « bloquer le découvert bancaire » de l'entreprise (défaut : non,
+ * découvert autorisé comme avant).
  */
 export async function enregistrerDecaissementTresorerie({
   entrepriseId,
@@ -181,6 +240,11 @@ export async function enregistrerDecaissementTresorerie({
     if (existing) return existing;
   }
 
+  const settings = await assertTreasuryBehavior({
+    entrepriseId, montant: amount, modePaiement, compteBancaireId,
+    direction: 'decaissement', executor,
+  });
+
   let compte;
   if (compteBancaireId) {
     [compte] = await executor.select().from(comptesBancaires).where(and(
@@ -192,10 +256,11 @@ export async function enregistrerDecaissementTresorerie({
       throw Object.assign(new Error('Compte bancaire introuvable'), { status: 400 });
     }
   } else if (modePaiement === 'especes') {
-    compte = await getOrCreateCaisseAccount({ entrepriseId, executor });
+    compte = await getOrCreateCaisseAccount({ entrepriseId, executor, settings });
   } else {
     // Virement, mobile money, carte sans compte désigné : on n'invente
     // pas de compte bancaire — l'entreprise doit rattacher le sien.
+    // (Réglage strict actif : assertTreasuryBehavior a déjà refusé.)
     return null;
   }
 
@@ -203,9 +268,10 @@ export async function enregistrerDecaissementTresorerie({
   // La mise à jour du solde est faite D'ABORD, conditionnée au solde
   // suffisant — atomique en base : si 0 ligne est affectée, le solde est
   // insuffisant et aucun mouvement n'est inséré (pas d'orphelin).
-  // Les comptes bancaires ne sont pas concernés : le découvert est une
-  // décision produit (à trancher par Cap).
-  if (compte.type === 'caisse') {
+  // Même garde atomique pour un compte bancaire quand le réglage
+  // « bloquer le découvert bancaire » est actif.
+  const gardeDecouvert = compte.type === 'caisse' || settings.bloquerDecouvertBancaire;
+  if (gardeDecouvert) {
     const [updated] = await executor.update(comptesBancaires).set({
       soldeActuel: sql`${comptesBancaires.soldeActuel} - ${amount.toFixed(2)}`,
       updatedAt: new Date(),
@@ -215,7 +281,9 @@ export async function enregistrerDecaissementTresorerie({
       sql`${comptesBancaires.soldeActuel} >= ${amount.toFixed(2)}`,
     )).returning({ id: comptesBancaires.id });
     if (!updated) {
-      throw Object.assign(new Error('Solde de caisse insuffisant : enregistrez d’abord le solde d’ouverture ou un encaissement.'), { status: 400 });
+      throw Object.assign(new Error(compte.type === 'caisse'
+        ? 'Solde de caisse insuffisant : enregistrez d’abord le solde d’ouverture ou un encaissement.'
+        : 'Découvert bancaire bloqué : le solde du compte désigné est insuffisant pour ce décaissement (réglage de l’entreprise).'), { status: 400 });
     }
   } else {
     await executor.update(comptesBancaires).set({

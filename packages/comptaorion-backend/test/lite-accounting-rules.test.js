@@ -12,13 +12,15 @@ import {
   buildSupplierPaymentLines,
   buildSupplierReturnLines,
   calculateEarlyPaymentDiscount,
-  getCustomerReceiptAccountNumber,
 } from '../src/services/liteAccountingRules.js';
+import { DEFAULT_ACCOUNT_CODES } from '../src/services/accountingSettings.js';
 
 test('un chèque reçu crédite le compte client via les chèques à encaisser', () => {
-  assert.equal(getCustomerReceiptAccountNumber('cheque'), '513');
-  assert.equal(getCustomerReceiptAccountNumber('especes'), '57');
-  assert.equal(getCustomerReceiptAccountNumber('virement'), '52');
+  // Défauts SYSCOHADA des réglages configurables (modifiables par
+  // entreprise dans les Réglages).
+  assert.equal(DEFAULT_ACCOUNT_CODES.chequesAEncaisser, '513');
+  assert.equal(DEFAULT_ACCOUNT_CODES.caisse, '57');
+  assert.equal(DEFAULT_ACCOUNT_CODES.banque, '52');
   const lines = buildCustomerReceiptLines({
     settlementAccountId: 513,
     customerAccountId: 411,

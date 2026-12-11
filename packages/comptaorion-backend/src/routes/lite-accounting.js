@@ -1,6 +1,6 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, like, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import {
   clients,
@@ -20,6 +20,7 @@ import {
   calculateEarlyPaymentDiscount,
 } from '../services/liteAccountingRules.js';
 import { buildThirdPartyLedger } from '../services/accountLedger.js';
+import { accountCode, loadAccountingSettings } from '../services/accountingSettings.js';
 
 const router = express.Router();
 const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
@@ -77,14 +78,14 @@ async function createAdjustmentNote({ req, type, sourceId, body }) {
     if (!invoice) throw fail('Facture introuvable', 404);
     if (dateNote < String(invoice.dateFacture || '')) throw fail('La date de la note ne peut pas précéder la facture');
 
+    // Aucun code bloqué (règle Cap) : le compte d'ajustement est celui
+    // que l'utilisateur choisit dans son plan, sans restriction de
+    // classe ni de longueur.
     const [adjustmentAccount] = await tx.select().from(comptesComptables).where(and(
       eq(comptesComptables.id, compteAjustementId),
       eq(comptesComptables.entrepriseId, req.entrepriseId),
-      eq(comptesComptables.actif, true),
-      like(comptesComptables.numero, '7%'),
-      sql`length(${comptesComptables.numero}) >= 3`,
     )).limit(1);
-    if (!adjustmentAccount) throw fail('Compte d’ajustement invalide pour ce type de note', 400);
+    if (!adjustmentAccount) throw fail('Compte d’ajustement introuvable dans le plan comptable de l’entreprise', 400);
 
     const [thirdParty] = await tx.select().from(clients).where(and(
       eq(clients.id, invoice.clientId),
@@ -117,8 +118,13 @@ async function createAdjustmentNote({ req, type, sourceId, body }) {
       statut: invoice.statut === 'payee' ? 'envoyee' : invoice.statut,
       updatedAt: new Date(),
     }).where(and(eq(factures.id, sourceId), eq(factures.entrepriseId, req.entrepriseId)));
-    const customerAccount = await requiredAccount(req.entrepriseId, '411', tx);
-    const vatAccount = totalTVA > 0 ? await requiredAccount(req.entrepriseId, '443', tx) : null;
+    const settings = await loadAccountingSettings(req.entrepriseId, tx);
+    const customerAccount = thirdParty.compteComptableId
+      ? { id: thirdParty.compteComptableId }
+      : await requiredAccount(req.entrepriseId, accountCode(settings, 'clients'), tx);
+    const vatAccount = totalTVA > 0
+      ? await requiredAccount(req.entrepriseId, accountCode(settings, 'tvaCollectee'), tx)
+      : null;
     const lines = buildCustomerDebitNoteLines({
       customerAccountId: customerAccount.id,
       adjustmentAccountId: adjustmentAccount.id,
@@ -148,19 +154,17 @@ async function createAdjustmentNote({ req, type, sourceId, body }) {
 router.get('/comptes-comptables-ajustement', async (req, res) => {
   // Client uniquement (Lite services uniquement) : le type fournisseur
   // est retiré avec les achats.
-  const prefix = req.query.type === 'client' ? '7%' : null;
-  if (!prefix) return res.status(400).json({ success: false, message: 'Type client requis' });
+  if (req.query.type !== 'client') return res.status(400).json({ success: false, message: 'Type client requis' });
   try {
+    // Tout le plan de l'entreprise : aucun code bloqué pour le choix
+    // du compte d'ajustement.
     const accounts = await db.select({
       id: comptesComptables.id,
       numero: comptesComptables.numero,
       nom: comptesComptables.nom,
-    }).from(comptesComptables).where(and(
+    }).from(comptesComptables).where(
       eq(comptesComptables.entrepriseId, req.entrepriseId),
-      eq(comptesComptables.actif, true),
-      like(comptesComptables.numero, prefix),
-      sql`length(${comptesComptables.numero}) >= 3`,
-    )).orderBy(asc(comptesComptables.numero));
+    ).orderBy(asc(comptesComptables.numero));
     return res.json({ success: true, data: accounts });
   } catch {
     return res.status(500).json({ success: false, message: 'Impossible de charger les comptes d’ajustement' });
@@ -304,10 +308,11 @@ router.post('/cheques-clients/:id/depot', async (req, res) => {
         eq(comptesBancaires.entrepriseId, req.entrepriseId),
       ));
 
+      const settings = await loadAccountingSettings(req.entrepriseId, tx);
       const bankAccount = bank.compteComptableId
         ? { id: bank.compteComptableId }
-        : await requiredAccount(req.entrepriseId, '52', tx);
-      const chequeAccount = await requiredAccount(req.entrepriseId, '513', tx);
+        : await requiredAccount(req.entrepriseId, accountCode(settings, 'banque'), tx);
+      const chequeAccount = await requiredAccount(req.entrepriseId, accountCode(settings, 'chequesAEncaisser'), tx);
       await createEcritureComptable({
         entrepriseId: req.entrepriseId,
         journalCode: 'BQ',

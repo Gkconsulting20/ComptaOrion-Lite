@@ -96,7 +96,7 @@ import { initializeSyscohadaForEnterprise } from './syscohadaService.js';
 import {
   createEcritureComptable, createEcritureFactureVente,
   createEcriturePaiementClient, createEcritureDepenseLite,
-  createEcritureChargeNoteFraisLite, resolveCompteChargeLite,
+  createEcritureChargeNoteFraisLite,
   createEcritureFactureAchat, createEcriturePaiementFournisseur,
   createEcriturePaiementImpot,
   creerCacheComptes,
@@ -356,7 +356,7 @@ async function paySupplierInvoice(tx, ctx, facture, { montant, modePaiement, dat
     fournisseurNom: fournisseur?.raisonSociale || 'Fournisseur',
     fournisseurCompteId: fournisseur?.compteComptableId || null,
     montant, modePaiement: modePaiement === 'especes' ? 'especes' : 'banque',
-    compteBancaireId: compteBancaireId || null, executor: tx,
+    compteBancaireId: compteBancaireId || null, executor: tx, cache: ctx.cacheComptes,
   });
   return paiement;
 }
@@ -382,7 +382,7 @@ async function createExpenseNote(tx, ctx, { employeUserId, categorie, montant, d
   await createEcritureChargeNoteFraisLite({
     entrepriseId: ctx.entrepriseId, depenseId: note.id, dateDepense: date,
     description, montant,
-    numeroCompteCharge: resolveCompteChargeLite(categorie.nom, description),
+    categorieNom: categorie.nom,
     executor: tx, cache: ctx.cacheComptes,
   });
   await tx.update(depenses).set({ statut: 'approuvée', montantApprouve: round2(montant).toFixed(2) })

@@ -6,7 +6,8 @@
 // Une seule implémentation, deux appelants — pas de duplication.
 // La clôture ne touche que le grand livre (comptes, écritures, lignes,
 // journaux OD/AN, audit) : aucune table de stock, aucun achat, aucune TVA.
-// Le résultat est reporté en 120 (bénéfice) ou 129 (perte) et le bilan
+// Le résultat est reporté sur le compte de résultat configuré par
+// l'entreprise (défauts 120 bénéfice / 129 perte) et le bilan
 // d'ouverture AN-{année+1} reprend les soldes.
 // Lite n'a pas de table clotures_exercices : l'état (clôturé / réouvert)
 // est déduit des écritures elles-mêmes (numéro CLO-... et contrepassation
@@ -21,6 +22,7 @@ import {
   journaux,
   lignesEcritures,
 } from '../schema.js';
+import { accountCode, accountResultType, loadAccountingSettings } from './accountingSettings.js';
 
 // Extrait la séquence numérique d'un numéro d'écriture (ex. CLO-2025-001
 // → 1). Retourne null si le numéro n'est pas de la forme PREFIXE-AAAA-NNN
@@ -181,13 +183,17 @@ export async function executerClotureExercice({ entrepriseId, annee, userId = nu
   const comptesResultat = []; // Tous les comptes de résultat avec leur solde réel
   const comptesBilan = [];
 
+  const settings = await loadAccountingSettings(entrepriseId, executor);
   comptesData.forEach((compte) => {
     const solde = soldesMap[compte.id] || 0;
     if (solde === 0) return;
 
     const classe = compte.numero.charAt(0);
+    // Compte de charge/produit configuré hors classes 6/7 : il reste
+    // un compte de résultat à clôturer.
+    const typeResultat = accountResultType(settings, compte.numero);
 
-    if (classe === '6' || classe === '7') {
+    if (typeResultat) {
       // Comptes de résultat - conserver le signe réel
       comptesResultat.push({ compte, solde });
       if (classe === '6') {
@@ -206,7 +212,7 @@ export async function executerClotureExercice({ entrepriseId, annee, userId = nu
 
   const resultatNet = totalProduits - totalCharges;
   const estBenefice = resultatNet >= 0;
-  const compteResultatNumero = estBenefice ? '120' : '129';
+  const compteResultatNumero = accountCode(settings, estBenefice ? 'resultatBenefice' : 'resultatPerte');
 
   // Récupérer le journal OD (Opérations Diverses)
   const journalOD = await executor.query.journaux.findFirst({
@@ -292,7 +298,7 @@ export async function executerClotureExercice({ entrepriseId, annee, userId = nu
     }
   }
 
-  // Reporter le résultat sur le compte 120 ou 129
+  // Reporter le résultat sur le compte de résultat configuré
   // Le résultat équilibre l'écriture de clôture
   const differenceResultat = totalCreditCloture - totalDebitCloture;
   if (differenceResultat >= 0) {
@@ -337,7 +343,7 @@ export async function executerClotureExercice({ entrepriseId, annee, userId = nu
   });
 
   // Ajouter le résultat au bilan
-  // Le compte de résultat (120 ou 129) a été mouvementé dans l'écriture de clôture
+  // Le compte de résultat configuré a été mouvementé dans l'écriture de clôture
   // Pour le bilan d'ouverture, on reporte ce solde
   if (compteResultat) {
     if (!soldesBilanFinaux[compteResultat.id]) {

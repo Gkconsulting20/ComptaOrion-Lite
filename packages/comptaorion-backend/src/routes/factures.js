@@ -4,7 +4,7 @@ import { factures, factureItems, paiements, clients, produits, ecritures, lignes
 import { eq, and, desc, sql } from 'drizzle-orm';
 import emailService from '../services/emailService.js';
 import { createEcritureFactureVente, createEcriturePaiementClient } from '../services/comptabiliteService.js';
-import { enregistrerEncaissementTresorerie } from '../services/tresorerieService.js';
+import { enregistrerEncaissementTresorerie, assertTreasuryBehavior } from '../services/tresorerieService.js';
 import { calculateEarlyPaymentDiscount } from '../services/liteAccountingRules.js';
 import { claimIdempotentOperation } from '../middleware/idempotency.js';
 import { tauxTvaEntreprise, calculerTva } from '../utils/tva.js';
@@ -228,6 +228,19 @@ router.post('/lite-sale', async (req, res) => {
       if (!Number.isFinite(requestedPayment) || requestedPayment < 0 || requestedPayment > totalTTC + 0.01) {
         throw Object.assign(new Error('Le paiement initial est invalide'), { status: 400 });
       }
+      // Réglage « exiger un compte bancaire » : refusé AVANT toute
+      // écriture si le paiement initial est un virement / mobile /
+      // carte sans compte désigné (défaut : avertissement seulement).
+      if (requestedPayment > 0) {
+        await assertTreasuryBehavior({
+          entrepriseId: req.entrepriseId,
+          montant: requestedPayment,
+          modePaiement: paiement?.modePaiement || 'especes',
+          compteBancaireId: paiement?.compteBancaireId ? Number(paiement.compteBancaireId) : null,
+          direction: 'encaissement',
+          executor: tx,
+        });
+      }
       const status = requestedPayment >= totalTTC - 0.01 ? 'payee' : 'envoyee';
       const [invoice] = await tx.insert(factures).values({
         entrepriseId: req.entrepriseId, numeroFacture, clientId: effectiveClientId, statut: status,
@@ -256,7 +269,8 @@ router.post('/lite-sale', async (req, res) => {
       });
       // Services uniquement : pas d'écriture de coût des ventes (CMUP,
       // comptes 31/601 retirés) — la vente ne crédite que le compte de
-      // produits (701) via createEcritureFactureVente.
+      // produits (compte de ventes configuré, défaut 701) via
+      // createEcritureFactureVente.
       let mouvementTresorerie = null;
       if (payment) {
         await createEcriturePaiementClient({
@@ -266,7 +280,9 @@ router.post('/lite-sale', async (req, res) => {
           clientNom: client.nom || 'Client',
           clientCompteId: client.compteComptableId,
           montant: requestedPayment,
-          modePaiement: payment.modePaiement === 'especes' ? 'especes' : 'banque',
+          // Mode réel : un chèque doit passer par le compte « chèques
+          // à encaisser » configuré (défaut 513), pas par la banque.
+          modePaiement: payment.modePaiement,
           compteBancaireId: paiement?.compteBancaireId ? Number(paiement.compteBancaireId) : null,
           executor: tx,
         });
@@ -481,7 +497,9 @@ router.post('/', async (req, res) => {
       await tx.insert(factureItems).values(factureItemsData);
 
       // Impact automatique sur COMPTABILITÉ - Journal des Ventes
-      // Débit: Client (411) - Crédit: Ventes (701) + TVA (443)
+      // Débit : compte clients configuré (défaut 411) — Crédit :
+      // compte de ventes configuré (défaut 701) + TVA collectée
+      // configurée (défaut 443).
       try {
         const clientData = await tx.select().from(clients).where(and(eq(clients.id, parseInt(clientId)), eq(clients.entrepriseId, req.entrepriseId))).limit(1);
         const clientInfo = clientData[0] || {};
@@ -593,6 +611,16 @@ router.post('/:id/paiement', async (req, res) => {
       if (montantRegle > soldeRestant + 0.01) {
         throw Object.assign(new Error('Le règlement et l’escompte dépassent le solde dû'), { status: 400 });
       }
+      // Réglage « exiger un compte bancaire » : refusé avant écriture
+      // (défaut : avertissement seulement, comportement historique).
+      await assertTreasuryBehavior({
+        entrepriseId: req.entrepriseId,
+        montant: montantPaiement,
+        modePaiement,
+        compteBancaireId: compteBancaireId ? Number(compteBancaireId) : null,
+        direction: 'encaissement',
+        executor: tx,
+      });
       const [newPaiement] = await tx.insert(paiements).values({
         entrepriseId: req.entrepriseId,
         factureId,

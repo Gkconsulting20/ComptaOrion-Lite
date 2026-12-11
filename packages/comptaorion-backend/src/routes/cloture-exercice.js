@@ -15,6 +15,7 @@ import {
   lignesInversees,
   prochaineSequence,
 } from '../services/clotureService.js';
+import { accountCode, accountResultType, loadAccountingSettings } from '../services/accountingSettings.js';
 
 // Clôture d'exercice (ComptaOrioLite) — extrait verbatim de
 // routes/comptabilite.js, qui n'est pas monté dans app.js. Ce routeur est
@@ -23,8 +24,9 @@ import {
 //   POST /api/cloture-exercice { annee }
 // Lite est services uniquement : la clôture ne touche que le grand livre
 // (comptes, écritures, lignes, journaux OD/AN, audit) — aucune table de
-// stock, aucun achat, aucune TVA. Le résultat est reporté en 120 (bénéfice)
-// ou 129 (perte) et le bilan d'ouverture AN-{année+1} reprend les soldes.
+// stock, aucun achat, aucune TVA. Le résultat est reporté sur le compte
+// de résultat configuré (défauts 120 bénéfice / 129 perte) et le bilan
+// d'ouverture AN-{année+1} reprend les soldes.
 // Réouverture (POST /api/cloture-exercice/:annee/reouverture) : contrepasse
 // la clôture et l'ouverture (mêmes montants, sens inversés), comme
 // ComptaOrion. Garde contre la double clôture : un exercice déjà clôturé
@@ -114,13 +116,15 @@ router.get('/cloture-exercice/preview', async (req, res) => {
     let totalCharges = 0;
     let totalProduits = 0;
 
+    const settings = await loadAccountingSettings(entrepriseId, db);
     comptesData.forEach(compte => {
       const solde = soldesMap[compte.id] || 0;
       if (solde === 0) return;
 
       const classe = compte.numero.charAt(0);
+      const typeResultat = accountResultType(settings, compte.numero);
 
-      if (classe === '6') {
+      if (typeResultat === 'charge') {
         // Charges (solde débiteur)
         comptesResultat.charges.push({
           numero: compte.numero,
@@ -128,7 +132,7 @@ router.get('/cloture-exercice/preview', async (req, res) => {
           solde: Math.abs(solde)
         });
         totalCharges += Math.abs(solde);
-      } else if (classe === '7') {
+      } else if (typeResultat === 'produit') {
         // Produits (solde créditeur)
         comptesResultat.produits.push({
           numero: compte.numero,
@@ -158,11 +162,11 @@ router.get('/cloture-exercice/preview', async (req, res) => {
       },
       resultatNet,
       typeResultat: resultatNet >= 0 ? 'benefice' : 'perte',
-      compteResultat: resultatNet >= 0 ? '120' : '129',
+      compteResultat: accountCode(settings, resultatNet >= 0 ? 'resultatBenefice' : 'resultatPerte'),
       comptesBilan: comptesBilan.sort((a, b) => a.numero.localeCompare(b.numero)),
       message: resultatNet >= 0 
-        ? `Bénéfice de ${resultatNet.toLocaleString('fr-FR')} FCFA à reporter sur le compte 120`
-        : `Perte de ${Math.abs(resultatNet).toLocaleString('fr-FR')} FCFA à reporter sur le compte 129`
+        ? `Bénéfice de ${resultatNet.toLocaleString('fr-FR')} FCFA à reporter sur le compte ${accountCode(settings, 'resultatBenefice')}`
+        : `Perte de ${Math.abs(resultatNet).toLocaleString('fr-FR')} FCFA à reporter sur le compte ${accountCode(settings, 'resultatPerte')}`
     });
   } catch (error) {
     console.error('Erreur preview clôture:', error);

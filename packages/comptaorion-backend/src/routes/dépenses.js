@@ -2,8 +2,8 @@ import express from 'express';
 import { db } from '../db.js';
 import { depenses, categoriesDepenses, approvalsDepenses, remboursementsEmployes, auditLogs, employes, liteIdempotency, entreprises, users, ecritures } from '../schema.js';
 import { eq, and, gte, lte, desc, asc } from 'drizzle-orm';
-import { createEcritureDepense, createEcritureDepenseLite, createEcritureChargeNoteFraisLite, resolveCompteChargeLite } from '../services/comptabiliteService.js';
-import { enregistrerDecaissementTresorerie, getOrCreateCaisseAccount } from '../services/tresorerieService.js';
+import { createEcritureDepense, createEcritureDepenseLite, createEcritureChargeNoteFraisLite } from '../services/comptabiliteService.js';
+import { enregistrerDecaissementTresorerie, getOrCreateCaisseAccount, assertTreasuryBehavior } from '../services/tresorerieService.js';
 import { claimIdempotentOperation } from '../middleware/idempotency.js';
 
 const router = express.Router();
@@ -265,6 +265,18 @@ export async function createExpense(req, res) {
     });
     if (idempotency.replay) return idempotency;
     if (req.beforeCreateExpense) await req.beforeCreateExpense(tx);
+    // Réglages de trésorerie (compte bancaire exigé / découvert
+    // bloqué) : contrôlés avant l'insertion, dans la transaction.
+    if (isLiteExpense) {
+      await assertTreasuryBehavior({
+        entrepriseId: req.entrepriseId,
+        montant: numericAmount,
+        modePaiement: modePaiement === 'banque' ? 'virement' : modePaiement,
+        compteBancaireId: req.body.compteBancaireId ? Number(req.body.compteBancaireId) : null,
+        direction: 'decaissement',
+        executor: tx,
+      });
+    }
     let categorie = null;
 
     if (categorieId) {
@@ -307,6 +319,7 @@ export async function createExpense(req, res) {
         montant: numericAmount,
         modePaiement,
         categorieNom: categorie?.nom || null,
+        compteBancaireId: req.body.compteBancaireId ? Number(req.body.compteBancaireId) : null,
         executor: tx
       });
       // Décaissement en trésorerie (miroir des encaissements) : la
@@ -460,7 +473,8 @@ router.post('/approve/:depenseId/:etape', async (req, res) => {
         });
       } else {
         // Toutes les approbations terminées : la charge entre au
-        // résultat (OD : D charge classe 6 / C 421), comme ComptaOrion
+        // résultat (OD : D charge configurée / C personnel configuré,
+        // défauts classe 6 / 421), comme ComptaOrion
         // le fait via createEcritureChargeNoteFrais. Le remboursement
         // soldera ensuite le 421 (createEcritureDepense).
         const [categorie] = await tx.select().from(categoriesDepenses).where(and(
@@ -473,7 +487,7 @@ router.post('/approve/:depenseId/:etape', async (req, res) => {
           dateDepense: depense.dateDepense,
           description: depense.description || 'Dépense',
           montant: Number(depense.montant),
-          numeroCompteCharge: resolveCompteChargeLite(categorie?.nom || null, depense.description),
+          categorieNom: categorie?.nom || null,
           executor: tx
         });
         await tx.update(depenses).set({
@@ -504,7 +518,7 @@ router.post('/approve/:depenseId/:etape', async (req, res) => {
 
 router.post('/remboursement', async (req, res) => {
   try {
-    const { entrepriseId, depenseId, montantRembourse, dateRemboursement, methodePaiement, userId } = req.body;
+    const { entrepriseId, depenseId, montantRembourse, dateRemboursement, methodePaiement, userId, compteBancaireId } = req.body;
     const entrepriseIdEffectif = req.entrepriseId || parseInt(entrepriseId);
     const montantRembourseNumerique = Number(montantRembourse);
     if (!Number.isFinite(montantRembourseNumerique) || montantRembourseNumerique <= 0) {
@@ -572,6 +586,21 @@ router.post('/remboursement', async (req, res) => {
       }
     }
 
+    // Réglages de trésorerie (compte bancaire exigé / découvert
+    // bloqué) : contrôlés avant l'enregistrement du remboursement.
+    try {
+      await assertTreasuryBehavior({
+        entrepriseId: entrepriseIdEffectif,
+        montant: montantRembourseNumerique,
+        modePaiement: methodePaiement === 'especes' ? 'especes' : 'virement',
+        compteBancaireId: compteBancaireId ? Number(compteBancaireId) : null,
+        direction: 'decaissement',
+        executor: db,
+      });
+    } catch (behaviorError) {
+      return res.status(behaviorError.status || 400).json({ error: behaviorError.message });
+    }
+
     // Créer remboursement
     const remboursement = await db.insert(remboursementsEmployes).values({
       entrepriseId: entrepriseIdEffectif,
@@ -604,7 +633,7 @@ router.post('/remboursement', async (req, res) => {
         description: depense.description || 'Dépense',
         montant: montantRembourseNumerique,
         modePaiement: methodePaiement === 'especes' ? 'especes' : 'virement',
-        categorieCompte: '62'
+        compteBancaireId: compteBancaireId ? Number(compteBancaireId) : null
       });
       console.log(`Écriture comptable créée pour remboursement dépense ${depenseId}`);
     } catch (comptaError) {
@@ -629,6 +658,7 @@ router.post('/remboursement', async (req, res) => {
         reference: `RMB-${remboursement[0].id}`,
         numeroPiece: `RMB-${remboursement[0].id}`,
         modePaiement: methodePaiement === 'especes' ? 'especes' : 'virement',
+        compteBancaireId: compteBancaireId ? Number(compteBancaireId) : null,
         description: `Remboursement dépense ${employeNom} - ${depense.description || 'Dépense'}`,
         categorie: 'Remboursement dépense',
         tiersNom: employeNom,

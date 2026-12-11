@@ -785,7 +785,9 @@ function GrandLivre({ settings, t, notify }) {
 }
 
 // Réglages — contenus validés par Cap le 30 nov. 2026 (restructuration
-// Lite, 3 déc. 2026) : Informations de l'entreprise (+ TVA), Langue,
+// Lite, 3 déc. 2026) : Informations de l'entreprise (+ TVA), Comptes
+// comptables configurables + comportements de trésorerie (11 déc.
+// 2026), Langue,
 // Devise affichée, Utilisateurs, Abonnement, Sécurité (changement de mot
 // de passe + sessions), Installer l'application, Se déconnecter. Les infos
 // d'inscription sont modifiables ici. Le changement d'adresse e-mail reste
@@ -806,6 +808,11 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
   const [showUserForm, setShowUserForm] = useState(false);
   const [newUser, setNewUser] = useState({ username: '', email: '', password: '', nom: '', prenom: '', role: 'utilisateur' });
   const [mdp, setMdp] = useState({ actuel: '', nouveau: '', confirmation: '' });
+  // Comptes comptables configurables (règle Cap, 11 déc. 2026) :
+  // l'utilisateur définit ses codes, aucun code n'est bloqué.
+  const [compta, setCompta] = useState(null);
+  const [comptaError, setComptaError] = useState('');
+  const [planComptes, setPlanComptes] = useState([]);
   const install = async () => {
     if (!installPrompt) return;
     await installPrompt.prompt();
@@ -816,6 +823,8 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
     api.get('/entreprise/utilisateurs').then((r) => { setUtilisateurs(r.utilisateurs || []); setLimites(r.limites || null); }).catch(() => {});
     api.get('/auth-security/sessions').then((r) => setSessions(Array.isArray(r) ? r : (r.data || []))).catch(() => {});
     api.get('/abonnements/plans').then((r) => setPlans(Array.isArray(r) ? r : (r.data || []))).catch(() => {});
+    api.get('/parametres/comptabilite').then((r) => setCompta(r.data || r)).catch(() => setComptaError(t('Impossible de charger les comptes comptables configurables.', 'Could not load the configurable accounting accounts.')));
+    api.get('/comptabilite/comptes').then((r) => setPlanComptes(Array.isArray(r) ? r : (r.data || []))).catch(() => {});
   }, []);
   useEffect(() => {
     if (entreprise) {
@@ -836,6 +845,18 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
     try {
       const r = await api.put('/parametres/entreprise', { ...entForm, tauxTva });
       setEntreprise(r.data || r); setMessage(t('Informations de l’entreprise enregistrées.', 'Company information saved.'));
+    } catch (err) { setMessage(err.message || t('Erreur', 'Error')); }
+  };
+  const saveCompta = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api.put('/parametres/comptabilite', {
+        comptes: compta.comptes,
+        exigerCompteBancaire: compta.exigerCompteBancaire,
+        bloquerDecouvertBancaire: compta.bloquerDecouvertBancaire,
+      });
+      setCompta(r.data || r);
+      setMessage(t('Comptes comptables enregistrés. Les prochaines écritures automatiques utiliseront vos codes.', 'Accounting accounts saved. Future automatic entries will use your codes.'));
     } catch (err) { setMessage(err.message || t('Erreur', 'Error')); }
   };
   const saveProfil = async (e) => {
@@ -898,6 +919,31 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
         <label>{t('Système comptable', 'Accounting system')}<select value={entForm.systemeComptable} onChange={e => setEntForm({ ...entForm, systemeComptable: e.target.value })}><option value="SYSCOHADA">SYSCOHADA</option><option value="IFRS">IFRS</option><option value="PCG">PCG</option></select></label>
         <button className="primary wide">{t('Enregistrer l’entreprise', 'Save company')}</button>
       </form> : entError ? <div className="lite-error" role="alert"><span>{entError}</span> <button className="text-button" type="button" onClick={() => { setEntError(''); api.get('/parametres/entreprise').then((r) => setEntreprise(r.data || r)).catch(() => setEntError(t('Impossible de charger les informations de l’entreprise.', 'Could not load the company information.'))); }}>{t('Réessayer', 'Retry')}</button></div> : <p className="muted">{t('Chargement…', 'Loading…')}</p>}
+    </section>
+    <section className="settings-card">
+      <h2 className="subheading">{t('Comptes comptables', 'Accounting accounts')}</h2>
+      <p className="install-help">{t('Vous définissez vos codes : le logiciel ne bloque aucun numéro de compte. Ces comptes servent aux écritures automatiques (ventes, encaissements, achats, dépenses, TVA, clôture). Les valeurs affichées sont vos choix ou, à défaut, les comptes SYSCOHADA habituels. Choisissez un compte de votre plan ou saisissez votre propre code.', 'You define your codes: the software blocks no account number. These accounts are used by automatic entries (sales, receipts, purchases, expenses, VAT, closing). Values shown are your choices or, by default, the usual SYSCOHADA accounts. Pick an account from your chart or type your own code.')}</p>
+      {compta ? <form className="lite-form" onSubmit={saveCompta}>
+        <datalist id="lite-plan-comptes">{planComptes.map(c => <option key={c.id} value={c.numero} label={c.nom} />)}</datalist>
+        {[...new Set(compta.definitions.map(d => d.group))].map(group => <fieldset key={group} className="sale-item">
+          <legend><strong>{group}</strong></legend>
+          {compta.definitions.filter(d => d.group === group).map(d => <label key={d.key}>{d.label}
+            <input list="lite-plan-comptes" value={compta.comptes[d.key] || ''} onChange={e => setCompta({ ...compta, comptes: { ...compta.comptes, [d.key]: e.target.value } })} />
+            {compta.comptes[d.key] !== d.defaultCode && <small>{t('Défaut SYSCOHADA', 'SYSCOHADA default')} : {d.defaultCode}</small>}
+          </label>)}
+        </fieldset>)}
+        <label>
+          <input type="checkbox" checked={Boolean(compta.exigerCompteBancaire)} onChange={e => setCompta({ ...compta, exigerCompteBancaire: e.target.checked })} />
+          {' '}{t('Exiger un compte bancaire pour virement, mobile money et carte', 'Require a bank account for transfers, mobile money and card')}
+          <small>{t('Par défaut, un paiement sans compte désigné est enregistré avec un avertissement, sans mouvement de trésorerie. Activé, il est refusé tant qu’aucun compte n’est désigné.', 'By default, a payment with no designated account is saved with a warning and no treasury movement. When on, it is refused until an account is designated.')}</small>
+        </label>
+        <label>
+          <input type="checkbox" checked={Boolean(compta.bloquerDecouvertBancaire)} onChange={e => setCompta({ ...compta, bloquerDecouvertBancaire: e.target.checked })} />
+          {' '}{t('Bloquer le découvert sur les comptes bancaires', 'Block overdrafts on bank accounts')}
+          <small>{t('Par défaut, un compte bancaire peut devenir négatif. Activé, un décaissement supérieur au solde du compte désigné est refusé. La caisse, elle, ne devient jamais négative.', 'By default, a bank account may go negative. When on, a disbursement above the designated account balance is refused. Cash never goes negative either way.')}</small>
+        </label>
+        <button className="primary wide">{t('Enregistrer les comptes comptables', 'Save accounting accounts')}</button>
+      </form> : comptaError ? <div className="lite-error" role="alert"><span>{comptaError}</span></div> : <p className="muted">{t('Chargement…', 'Loading…')}</p>}
     </section>
     <section className="settings-card">
       <h2 className="subheading">{t('Préférences d’affichage', 'Display preferences')}</h2>

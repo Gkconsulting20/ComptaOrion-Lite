@@ -13,7 +13,7 @@ import {
 } from '../schema.js';
 import { eq, and, sql, desc } from 'drizzle-orm';
 import { createEcritureFactureAchat, createEcriturePaiementFournisseur } from '../services/comptabiliteService.js';
-import { enregistrerDecaissementTresorerie } from '../services/tresorerieService.js';
+import { enregistrerDecaissementTresorerie, assertTreasuryBehavior } from '../services/tresorerieService.js';
 import { tauxTvaEntreprise, calculerTva } from '../utils/tva.js';
 
 const router = express.Router();
@@ -380,9 +380,9 @@ router.put('/factures/:id/valider', async (req, res) => {
           montantPending: 0,
           ecartPrix: 0,
           // Lite = services uniquement, sans mapping compte de charge
-          // par fournisseur : 62 « Autres services extérieurs »
-          // (même convention que les dépenses Lite).
-          compteAchatsNumero: '62',
+          // par fournisseur : compte « achats et services extérieurs »
+          // configuré par l'entreprise (défaut 62, Réglages).
+          typeAchats: 'services',
         });
       } catch (comptaError) {
         console.warn('Avertissement: Écriture comptable facture achat non générée:', comptaError.message);
@@ -486,6 +486,26 @@ router.post('/factures/:id/paiement', async (req, res) => {
           message: 'Compte bancaire introuvable'
         });
       }
+    }
+
+    // Réglages de trésorerie (compte bancaire exigé / découvert
+    // bloqué) : contrôlés AVANT l'enregistrement du paiement, cette
+    // route n'étant pas transactionnelle. Défauts : comportement
+    // historique (avertissement, découvert autorisé).
+    try {
+      await assertTreasuryBehavior({
+        entrepriseId: req.entrepriseId,
+        montant: montantPaiement,
+        modePaiement: modePaiement || null,
+        compteBancaireId: compteBancaireId ? parseInt(compteBancaireId) : null,
+        direction: 'decaissement',
+        executor: db,
+      });
+    } catch (behaviorError) {
+      return res.status(behaviorError.status || 400).json({
+        success: false,
+        message: behaviorError.message
+      });
     }
 
     // Enregistrer le paiement

@@ -1,3 +1,5 @@
+import { accountResultType } from './accountingSettings.js';
+
 const roundMoney = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
 function movement(row) {
@@ -21,13 +23,15 @@ function toAccountLines(rows, selector) {
     .sort((a, b) => a.numero.localeCompare(b.numero, 'fr', { numeric: true }));
 }
 
-export function buildFinancialStatements({ balanceRows, incomeRows, dateDebut, dateFin, quality }) {
+export function buildFinancialStatements({ balanceRows, incomeRows, dateDebut, dateFin, quality, settings = null }) {
+  // Classes 6/7 SYSCOHADA et comptes de charge/produit configurés
+  // hors de ces classes.
   const charges = toAccountLines(
-    incomeRows.filter((row) => row.numero.startsWith('6')),
+    incomeRows.filter((row) => accountResultType(settings, row.numero) === 'charge'),
     (_row, values) => values.debit - values.credit,
   );
   const produits = toAccountLines(
-    incomeRows.filter((row) => row.numero.startsWith('7')),
+    incomeRows.filter((row) => accountResultType(settings, row.numero) === 'produit'),
     (_row, values) => values.credit - values.debit,
   );
 
@@ -42,6 +46,7 @@ export function buildFinancialStatements({ balanceRows, incomeRows, dateDebut, d
     const netDebit = roundMoney(values.debit - values.credit);
     if (Math.abs(netDebit) < 0.01) continue;
 
+    if (accountResultType(settings, row.numero)) continue;
     const classe = row.numero.charAt(0);
     if (classe === '1') {
       capitauxEtDettes.push({ numero: row.numero, nom: row.nom, montant: roundMoney(-netDebit) });

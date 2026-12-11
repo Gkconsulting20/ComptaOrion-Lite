@@ -1,9 +1,14 @@
 import express from 'express';
 import { db } from '../db.js';
-import { entreprises, users } from '../schema.js';
+import { entreprises, users, parametresComptables } from '../schema.js';
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { logAudit, extractAuditInfo } from '../utils/auditLogger.js';
 import { TAUX_TVA_PAR_PAYS, normaliserTauxTva, tauxTvaParPays } from '../utils/tva.js';
+import {
+  ACCOUNT_SETTING_DEFINITIONS,
+  normalizeAccountingSettings,
+  validateAccountCodesInput,
+} from '../services/accountingSettings.js';
 
 const router = express.Router();
 
@@ -463,6 +468,83 @@ router.get('/audit-stats', async (req, res) => {
     res.json(summary);
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+
+// ---------------------------------------------------------------------------
+// Comptes comptables configurables + comportements de trésorerie.
+// Règle Cap (11 déc. 2026) : l'utilisateur définit ses codes, le
+// logiciel ne bloque aucun code. GET renvoie les comptes effectifs
+// (défauts SYSCOHADA fusionnés avec les choix de l'entreprise) et les
+// définitions pour construire les Réglages ; PUT enregistre les choix
+// (seuls les écarts aux défauts sont stockés).
+// ---------------------------------------------------------------------------
+
+function accountingSettingsPayload(row) {
+  const settings = normalizeAccountingSettings(row);
+  return {
+    comptes: settings.comptes,
+    definitions: ACCOUNT_SETTING_DEFINITIONS,
+    exigerCompteBancaire: settings.exigerCompteBancaire,
+    bloquerDecouvertBancaire: settings.bloquerDecouvertBancaire,
+  };
+}
+
+router.get('/comptabilite', async (req, res) => {
+  try {
+    const [row] = await db.select().from(parametresComptables)
+      .where(eq(parametresComptables.entrepriseId, req.entrepriseId))
+      .limit(1);
+    return res.json({ success: true, data: accountingSettingsPayload(row) });
+  } catch (error) {
+    console.error('Erreur récupération réglages comptables:', error);
+    return res.status(500).json({ success: false, message: 'Impossible de charger les réglages comptables.' });
+  }
+});
+
+router.put('/comptabilite', async (req, res) => {
+  try {
+    const { comptes, exigerCompteBancaire, bloquerDecouvertBancaire } = req.body || {};
+    const validation = validateAccountCodesInput(comptes);
+    if (!validation.ok) {
+      return res.status(400).json({ success: false, message: validation.errors.join(' ') });
+    }
+    for (const [champ, valeur] of [
+      ['exigerCompteBancaire', exigerCompteBancaire],
+      ['bloquerDecouvertBancaire', bloquerDecouvertBancaire],
+    ]) {
+      if (valeur !== undefined && typeof valeur !== 'boolean') {
+        return res.status(400).json({ success: false, message: `Le réglage ${champ} doit être vrai ou faux.` });
+      }
+    }
+
+    const [existing] = await db.select().from(parametresComptables)
+      .where(eq(parametresComptables.entrepriseId, req.entrepriseId))
+      .limit(1);
+
+    const values = { updatedAt: new Date() };
+    if (validation.comptes !== undefined) values.comptesConfigurables = validation.comptes;
+    if (exigerCompteBancaire !== undefined) values.exigerCompteBancaire = exigerCompteBancaire;
+    if (bloquerDecouvertBancaire !== undefined) values.bloquerDecouvertBancaire = bloquerDecouvertBancaire;
+
+    let row;
+    if (existing) {
+      [row] = await db.update(parametresComptables).set(values)
+        .where(eq(parametresComptables.entrepriseId, req.entrepriseId))
+        .returning();
+    } else {
+      [row] = await db.insert(parametresComptables).values({
+        entrepriseId: req.entrepriseId,
+        comptesConfigurables: validation.comptes || {},
+        exigerCompteBancaire: exigerCompteBancaire === true,
+        bloquerDecouvertBancaire: bloquerDecouvertBancaire === true,
+      }).returning();
+    }
+    return res.json({ success: true, data: accountingSettingsPayload(row) });
+  } catch (error) {
+    console.error('Erreur mise à jour réglages comptables:', error);
+    return res.status(500).json({ success: false, message: 'Impossible d’enregistrer les réglages comptables.' });
   }
 });
 

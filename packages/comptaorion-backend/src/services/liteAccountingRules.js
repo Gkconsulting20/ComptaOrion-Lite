@@ -28,11 +28,9 @@ export function assertBalancedJournalLines(lines) {
   return { debit: Math.round(debit * 100) / 100, credit: Math.round(credit * 100) / 100 };
 }
 
-export function getCustomerReceiptAccountNumber(modePaiement) {
-  if (modePaiement === 'especes') return '57';
-  if (modePaiement === 'cheque') return '513';
-  return '52';
-}
+// Le numéro du compte de règlement n'est plus codé ici : il vient des
+// réglages de l'entreprise (accountingSettings.js — caisse, chèques à
+// encaisser, banque), résolu par resolveCompteTresorerie.
 
 export function buildCustomerReceiptLines({ settlementAccountId, customerAccountId, amount: value, modePaiement, reference }) {
   const amountValue = amount(value, 'Montant reçu');

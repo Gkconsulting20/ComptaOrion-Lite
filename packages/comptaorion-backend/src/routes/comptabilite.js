@@ -6,6 +6,7 @@ import {
 } from '../schema.js';
 import { eq, and, desc, gt, gte, lte, or, sum, sql } from 'drizzle-orm';
 import { findLatestActiveOpening } from '../services/bilanApresCloture.js';
+import { accountCode, accountResultType, loadAccountingSettings } from '../services/accountingSettings.js';
 
 const router = express.Router();
 
@@ -267,14 +268,17 @@ router.get('/rapports/bilan', async (req, res) => {
       };
     });
     
-    // Calculer le résultat net (Produits classe 7 - Charges classe 6)
+    // Résultat net : produits - charges, classes 7/6 SYSCOHADA et
+    // comptes de produit/charge configurés hors de ces classes.
+    const settings = await loadAccountingSettings(eId, db);
     let totalCharges = 0;
     let totalProduits = 0;
     allComptes.forEach(compte => {
       const solde = soldesMap[compte.id] || { debit: 0, credit: 0 };
-      if (compte.numero.startsWith('6')) {
+      const typeResultat = accountResultType(settings, compte.numero);
+      if (typeResultat === 'charge') {
         totalCharges += solde.debit - solde.credit;
-      } else if (compte.numero.startsWith('7')) {
+      } else if (typeResultat === 'produit') {
         totalProduits += solde.credit - solde.debit;
       }
     });
@@ -301,8 +305,9 @@ router.get('/rapports/bilan', async (req, res) => {
       const solde = soldesMap[compte.id] || { debit: 0, credit: 0 };
       const soldeBrut = solde.debit - solde.credit;
       
-      // Ignorer les comptes de charges (6) et produits (7)
-      if (compte.numero.startsWith('6') || compte.numero.startsWith('7')) return;
+      // Ignorer les comptes de résultat (charges/produits, y compris
+      // configurés hors classes 6/7) : ils sont dans le résultat net.
+      if (accountResultType(settings, compte.numero)) return;
       if (compte.numero.startsWith('8')) return;
       
       // Ignorer les comptes sans solde
@@ -430,7 +435,7 @@ router.get('/rapports/bilan', async (req, res) => {
       const isPerte = resultatNet < 0;
       passif.capitaux.push({
         id: 'resultat',
-        numero: isPerte ? '129' : '120',
+        numero: accountCode(settings, isPerte ? 'resultatPerte' : 'resultatBenefice'),
         nom: isPerte ? 'Résultat de l\'exercice (Perte)' : 'Résultat de l\'exercice (Bénéfice)',
         solde: Math.abs(resultatNet),
         isResultat: true,
@@ -511,6 +516,7 @@ router.get('/rapports/resultat', async (req, res) => {
       };
     });
     
+    const settings = await loadAccountingSettings(eId, db);
     const charges = { exploitation: [], financieres: [], exceptionnelles: [], total: 0 };
     const produits = { exploitation: [], financiers: [], exceptionnels: [], total: 0 };
     
@@ -524,8 +530,9 @@ router.get('/rapports/resultat', async (req, res) => {
         montant: 0
       };
       
-      if (compte.numero.startsWith('6')) {
-        compteData.montant = solde.debit;
+      const typeResultat = accountResultType(settings, compte.numero);
+      if (typeResultat === 'charge') {
+        compteData.montant = solde.debit - solde.credit;
         if (compteData.montant === 0) return;
         if (compte.numero.startsWith('66') || compte.numero.startsWith('67')) {
           charges.financieres.push(compteData);
@@ -533,8 +540,8 @@ router.get('/rapports/resultat', async (req, res) => {
           charges.exploitation.push(compteData);
         }
         charges.total += compteData.montant;
-      } else if (compte.numero.startsWith('7')) {
-        compteData.montant = solde.credit;
+      } else if (typeResultat === 'produit') {
+        compteData.montant = solde.credit - solde.debit;
         if (compteData.montant === 0) return;
         if (compte.numero.startsWith('76') || compte.numero.startsWith('77')) {
           produits.financiers.push(compteData);
@@ -2222,10 +2229,12 @@ router.get('/bilan', async (req, res) => {
       .innerJoin(ecritures, eq(lignesEcritures.ecritureId, ecritures.id))
       .where(and(...conditions));
 
-    // Résultat de la période (classes 6/7), intégré aux capitaux propres
-    // (120 bénéfice / 129 perte). Après une clôture, les lignes 6/7
-    // d'avant-clôture sont exclues par le filtre d'ouverture, donc le
-    // résultat reporté en 120/129 n'est pas double-compté.
+    // Résultat de la période (classes 6/7 et comptes configurés hors
+    // de ces classes), intégré aux capitaux propres sous le compte de
+    // résultat configuré (défauts 120/129). Après une clôture, les
+    // lignes d'avant-clôture sont exclues par le filtre d'ouverture,
+    // donc le résultat reporté n'est pas double-compté.
+    const settings = await loadAccountingSettings(entrepriseId, db);
     const comptesParId = new Map(comptesData.map((compte) => [compte.id, compte]));
     let totalCharges = 0;
     let totalProduits = 0;
@@ -2234,8 +2243,9 @@ router.get('/bilan', async (req, res) => {
       if (!compte) return;
       const debitLigne = parseFloat(ligne.debit || 0);
       const creditLigne = parseFloat(ligne.credit || 0);
-      if (compte.numero.startsWith('6')) totalCharges += debitLigne - creditLigne;
-      else if (compte.numero.startsWith('7')) totalProduits += creditLigne - debitLigne;
+      const typeResultat = accountResultType(settings, compte.numero);
+      if (typeResultat === 'charge') totalCharges += debitLigne - creditLigne;
+      else if (typeResultat === 'produit') totalProduits += creditLigne - debitLigne;
     });
     const resultatNet = totalProduits - totalCharges;
 
@@ -2268,6 +2278,10 @@ router.get('/bilan', async (req, res) => {
       if (solde === 0) return;
       
       const item = { compte: compte.numero, nom: compte.nom, montant: Math.abs(solde) };
+
+      // Compte de résultat configuré hors classes 6/7 : déjà dans le
+      // résultat net, pas dans les postes du bilan.
+      if (accountResultType(settings, compte.numero)) return;
 
       // Classes SYSCOHADA: 1=Capitaux, 2=Immob, 3=Stocks, 4=Tiers, 5=Trésorerie, 6=Charges, 7=Produits
       const classe = compte.numero.charAt(0);
@@ -2306,7 +2320,7 @@ router.get('/bilan', async (req, res) => {
     if (Math.abs(resultatNet) > 0.01) {
       const isPerte = resultatNet < 0;
       bilan.passif.capitauxPropres.push({
-        compte: isPerte ? '129' : '120',
+        compte: accountCode(settings, isPerte ? 'resultatPerte' : 'resultatBenefice'),
         nom: isPerte ? "Résultat de l'exercice (Perte)" : "Résultat de l'exercice (Bénéfice)",
         montant: Math.abs(resultatNet)
       });
@@ -2378,22 +2392,23 @@ router.get('/compte-resultat', async (req, res) => {
       resultatNet: 0
     };
 
+    const settings = await loadAccountingSettings(entrepriseId, db);
     comptesData.forEach(compte => {
       const solde = soldesMap[compte.id] || 0;
       if (solde === 0) return;
-      
-      const classe = compte.numero.charAt(0);
-      const item = { compte: compte.numero, nom: compte.nom, montant: Math.abs(solde) };
 
-      // Classe 7 = Produits (solde créditeur)
-      if (classe === '7') {
+      const item = { compte: compte.numero, nom: compte.nom, montant: Math.abs(solde) };
+      const typeResultat = accountResultType(settings, compte.numero);
+
+      // Produits (classe 7 ou compte configuré, solde créditeur)
+      if (typeResultat === 'produit') {
         if (compte.numero.startsWith('70')) resultat.produits.ventesMarchandises.push(item);
         else if (compte.numero.startsWith('71') || compte.numero.startsWith('72')) resultat.produits.prestationsServices.push(item);
         else resultat.produits.autresProduits.push(item);
         resultat.produits.total += Math.abs(solde);
       }
-      // Classe 6 = Charges (solde débiteur)
-      else if (classe === '6') {
+      // Charges (classe 6 ou compte configuré, solde débiteur)
+      else if (typeResultat === 'charge') {
         if (compte.numero.startsWith('60')) resultat.charges.achats.push(item);
         else if (compte.numero.startsWith('61') || compte.numero.startsWith('62')) resultat.charges.services.push(item);
         else if (compte.numero.startsWith('63') || compte.numero.startsWith('64')) resultat.charges.personnel.push(item);

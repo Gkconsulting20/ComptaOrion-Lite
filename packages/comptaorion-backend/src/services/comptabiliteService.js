@@ -1,11 +1,11 @@
 import { db } from '../db.js';
-import { journaux, ecritures, lignesEcritures, comptesComptables, parametresComptables } from '../schema.js';
+import { journaux, ecritures, lignesEcritures, comptesComptables, comptesBancaires, parametresComptables } from '../schema.js';
+import { accountCode, loadAccountingSettings, DEFAULT_ACCOUNT_CODES } from './accountingSettings.js';
 import { eq, and, sql } from 'drizzle-orm';
 import {
   assertBalancedJournalLines,
   buildCustomerPaymentLines,
   buildSupplierPaymentDiscountLines,
-  getCustomerReceiptAccountNumber,
 } from './liteAccountingRules.js';
 
 const JOURNAL_CODES = {
@@ -16,40 +16,29 @@ const JOURNAL_CODES = {
   OD: 'OD'
 };
 
+// Les comptes utilisés par les écritures automatiques ne sont plus
+// codés en dur ici : ce sont les réglages par entreprise de
+// accountingSettings.js (défauts SYSCOHADA = comptes historiques,
+// modifiables dans les Réglages, aucun code bloqué — règle Cap,
+// 11 déc. 2026). COMPTES_SYSCOHADA ne subsiste que comme alias des
+// défauts pour les anciens imports.
 const COMPTES_SYSCOHADA = {
-  STOCK_MARCHANDISES: '31',
-  FOURNISSEURS: '401',
-  FOURNISSEURS_FACTURES_NON_PARVENUES: '408',
-  CLIENTS: '411',
-  PERSONNEL_AVANCES: '421',
-  ETAT_TVA_DUE: '4434',
-  ETAT_IMPOTS: '44',
-  BANQUE: '52',
-  CAISSE: '57',
-  ACHATS_MARCHANDISES: '601',
-  ACHATS_SERVICES: '61',
-  AUTRES_CHARGES_EXTERNES: '62',
-  // Ventilation des dépenses Lite par catégorie (plan SYSCOHADA de Lite) :
-  // loyer -> 613 Locations et charges locatives, transport -> 624,
-  // électricité/eau -> 6051, fournitures de bureau -> 6053, etc.
-  CHARGE_LOYER: '613',
-  CHARGE_TRANSPORT: '624',
-  CHARGE_ELECTRICITE_EAU: '6051',
-  CHARGE_FOURNITURES_BUREAU: '6053',
-  CHARGE_TELECOMMUNICATION: '625',
-  CHARGE_HONORAIRES: '6226',
-  CHARGE_PUBLICITE: '623',
-  CHARGE_ENTRETIEN: '615',
-  CHARGE_ASSURANCE: '616',
-  CHARGE_FRAIS_BANCAIRES: '626',
-  CHARGE_PERSONNEL: '641',
-  CHARGE_IMPOTS: '631',
-  CHARGES_PERSONNEL: '64',
-  IMPOTS_TAXES: '64',
-  VENTES_MARCHANDISES: '701',
-  TVA_DEDUCTIBLE: '445',
-  TVA_COLLECTEE: '443',
-  ECARTS_PRIX: '603'
+  STOCK_MARCHANDISES: DEFAULT_ACCOUNT_CODES.stock,
+  FOURNISSEURS: DEFAULT_ACCOUNT_CODES.fournisseurs,
+  FOURNISSEURS_FACTURES_NON_PARVENUES: DEFAULT_ACCOUNT_CODES.fournisseursFacturesNonParvenues,
+  CLIENTS: DEFAULT_ACCOUNT_CODES.clients,
+  PERSONNEL_AVANCES: DEFAULT_ACCOUNT_CODES.personnel,
+  ETAT_TVA_DUE: DEFAULT_ACCOUNT_CODES.tvaDue,
+  ETAT_IMPOTS: DEFAULT_ACCOUNT_CODES.etatImpots,
+  BANQUE: DEFAULT_ACCOUNT_CODES.banque,
+  CAISSE: DEFAULT_ACCOUNT_CODES.caisse,
+  ACHATS_MARCHANDISES: DEFAULT_ACCOUNT_CODES.achatsMarchandises,
+  ACHATS_SERVICES: DEFAULT_ACCOUNT_CODES.achatsServices,
+  AUTRES_CHARGES_EXTERNES: DEFAULT_ACCOUNT_CODES.autresChargesExternes,
+  VENTES_MARCHANDISES: DEFAULT_ACCOUNT_CODES.ventes,
+  TVA_DEDUCTIBLE: DEFAULT_ACCOUNT_CODES.tvaDeductible,
+  TVA_COLLECTEE: DEFAULT_ACCOUNT_CODES.tvaCollectee,
+  ECARTS_PRIX: DEFAULT_ACCOUNT_CODES.ecartsPrix,
 };
 
 // ---------------------------------------------------------------------------
@@ -70,6 +59,7 @@ export function creerCacheComptes() {
     journaux: new Map(),
     parametres: undefined,
     parametresLus: false,
+    accountingSettings: undefined,
   };
 }
 
@@ -102,9 +92,15 @@ export async function getCompteByNumero(entrepriseId, numero, executor = db, cac
     .where(and(
       eq(comptesComptables.entrepriseId, entrepriseId),
       sql`${comptesComptables.numero} LIKE ${numero + '%'}`
-    ))
-    .limit(1);
-  const compte = comptes[0] || null;
+    ));
+  // Le code exact gagne toujours : configurer 705 ne doit pas retomber
+  // sur un sous-compte 7051 parce que la base le renvoie en premier.
+  // Sans code exact, le préfixe le plus court (le compte principal).
+  const cible = String(numero);
+  const compte = comptes.find((item) => String(item.numero) === cible)
+    || [...comptes].sort((a, b) => String(a.numero).length - String(b.numero).length
+      || String(a.numero).localeCompare(String(b.numero)))[0]
+    || null;
   if (cache && compte) cache.comptesParNumero.set(cle, compte);
   return compte;
 }
@@ -115,6 +111,38 @@ export async function getCompteById(compteId, executor = db, cache = null) {
     .where(eq(comptesComptables.id, compteId));
   if (cache && compte) cache.comptesParId.set(compteId, compte);
   return compte;
+}
+
+// Compte du grand livre d'un règlement : le compte bancaire désigné
+// et son rattachement comptable (comptes_bancaires.compte_comptable_id)
+// priment — c'est le choix de l'utilisateur. Sans rattachement, on
+// retombe sur le compte configuré de l'entreprise (banque / caisse /
+// chèques à encaisser selon le mode), défaut SYSCOHADA.
+export async function resolveCompteTresorerie({ entrepriseId, modePaiement, compteBancaireId = null, executor = db, cache = null, settings = null }) {
+  const reglages = settings || await loadAccountingSettings(entrepriseId, executor, cache);
+  if (compteBancaireId && modePaiement !== 'cheque') {
+    try {
+      const findFirst = executor?.query?.comptesBancaires?.findFirst;
+      if (typeof findFirst === 'function') {
+        const compteBancaire = await findFirst.call(executor.query.comptesBancaires, {
+          where: and(
+            eq(comptesBancaires.id, Number(compteBancaireId)),
+            eq(comptesBancaires.entrepriseId, entrepriseId),
+          ),
+        });
+        if (compteBancaire?.compteComptableId) {
+          const rattache = await getCompteById(compteBancaire.compteComptableId, executor, cache);
+          if (rattache && rattache.entrepriseId === entrepriseId) return rattache;
+        }
+      }
+    } catch {
+      // Repli sur le compte configuré ci-dessous.
+    }
+  }
+  const cle = modePaiement === 'especes' ? 'caisse'
+    : modePaiement === 'cheque' ? 'chequesAEncaisser'
+      : 'banque';
+  return getCompteByNumero(entrepriseId, accountCode(reglages, cle), executor, cache);
 }
 
 export async function generateNumeroEcriture(entrepriseId, journalCode, executor = db, cache = null, dateEcriture = null) {
@@ -266,14 +294,17 @@ export async function createEcritureReception(params) {
     receptionNumero,
     dateReception,
     fournisseurNom,
-    totalHT
+    totalHT,
+    executor = db,
+    cache = null
   } = params;
 
-  const compteStock = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.STOCK_MARCHANDISES);
-  const compte408 = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.FOURNISSEURS_FACTURES_NON_PARVENUES);
+  const settings = await loadAccountingSettings(entrepriseId, executor, cache);
+  const compteStock = await getCompteByNumero(entrepriseId, accountCode(settings, 'stock'), executor, cache);
+  const compte408 = await getCompteByNumero(entrepriseId, accountCode(settings, 'fournisseursFacturesNonParvenues'), executor, cache);
 
   if (!compteStock || !compte408) {
-    console.warn('Comptes comptables (31x ou 408) non configurés pour entreprise', entrepriseId);
+    console.warn('Comptes comptables (stock ou factures non parvenues) non configurés pour entreprise', entrepriseId);
     return null;
   }
 
@@ -301,7 +332,9 @@ export async function createEcritureReception(params) {
     libelle: `Réception ${receptionNumero} - ${fournisseurNom}`,
     numeroPiece: receptionNumero,
     lignes: ecrituresLignes,
-    valide: false
+    valide: false,
+    executor,
+    cache
   });
 }
 
@@ -322,6 +355,10 @@ export async function createEcritureFactureAchat(params) {
     // services se comptabilise en 61/62 (ex. loyer 613, télécom 625,
     // fournitures 6053) — l'appelant précise le compte, sinon 601.
     compteAchatsNumero = null,
+    // Sans compte explicite : 'marchandises' (défaut historique de ce
+    // service, 601) ou 'services' (factures fournisseurs Lite, 62) —
+    // dans les deux cas le numéro vient des réglages de l'entreprise.
+    typeAchats = 'marchandises',
     // Exécuteur (transaction du seed démo) et cache des comptes — sans
     // eux, l'écriture sortait de la transaction (écritures sur `db`
     // global, non annulées en cas d'échec du seed).
@@ -329,13 +366,14 @@ export async function createEcritureFactureAchat(params) {
     cache = null,
   } = params;
 
-  const compte401 = fournisseurCompteId ? await getCompteById(fournisseurCompteId, executor, cache) : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.FOURNISSEURS, executor, cache);
-  const compte408 = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.FOURNISSEURS_FACTURES_NON_PARVENUES, executor, cache);
-  const compteTVA = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.TVA_DEDUCTIBLE, executor, cache);
-  const compteEcarts = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ECARTS_PRIX, executor, cache);
+  const settings = await loadAccountingSettings(entrepriseId, executor, cache);
+  const compte401 = fournisseurCompteId ? await getCompteById(fournisseurCompteId, executor, cache) : await getCompteByNumero(entrepriseId, accountCode(settings, 'fournisseurs'), executor, cache);
+  const compte408 = await getCompteByNumero(entrepriseId, accountCode(settings, 'fournisseursFacturesNonParvenues'), executor, cache);
+  const compteTVA = await getCompteByNumero(entrepriseId, accountCode(settings, 'tvaDeductible'), executor, cache);
+  const compteEcarts = await getCompteByNumero(entrepriseId, accountCode(settings, 'ecartsPrix'), executor, cache);
   const compteAchats = await getCompteByNumero(
     entrepriseId,
-    compteAchatsNumero || COMPTES_SYSCOHADA.ACHATS_MARCHANDISES,
+    compteAchatsNumero || accountCode(settings, typeAchats === 'services' ? 'achatsServices' : 'achatsMarchandises'),
     executor,
     cache,
   );
@@ -431,9 +469,10 @@ export async function createEcritureFactureVente(params) {
     cache = null
   } = params;
 
-  const compte411 = clientCompteId ? await getCompteById(clientCompteId, executor, cache) : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.CLIENTS, executor, cache);
-  const compteVentes = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.VENTES_MARCHANDISES, executor, cache);
-  const compteTVA = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.TVA_COLLECTEE, executor, cache);
+  const settings = await loadAccountingSettings(entrepriseId, executor, cache);
+  const compte411 = clientCompteId ? await getCompteById(clientCompteId, executor, cache) : await getCompteByNumero(entrepriseId, accountCode(settings, 'clients'), executor, cache);
+  const compteVentes = await getCompteByNumero(entrepriseId, accountCode(settings, 'ventes'), executor, cache);
+  const compteTVA = await getCompteByNumero(entrepriseId, accountCode(settings, 'tvaCollectee'), executor, cache);
 
   const ecrituresLignes = [];
 
@@ -495,18 +534,20 @@ export async function createEcriturePaiementFournisseur(params) {
     modePaiement,
     compteBancaireId,
     escompteMontant = 0,
-    executor = db
+    executor = db,
+    cache = null
   } = params;
 
   const journalCode = modePaiement === 'especes' ? JOURNAL_CODES.CAISSE : JOURNAL_CODES.BANQUE;
   const journalNom = modePaiement === 'especes' ? 'Journal de Caisse' : 'Journal de Banque';
-  
-  const compte401 = fournisseurCompteId ? await getCompteById(fournisseurCompteId, executor) : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.FOURNISSEURS, executor);
-  const compteTresorerie = modePaiement === 'especes' 
-    ? await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.CAISSE, executor)
-    : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.BANQUE, executor);
+
+  const settings = await loadAccountingSettings(entrepriseId, executor, cache);
+  const compte401 = fournisseurCompteId ? await getCompteById(fournisseurCompteId, executor, cache) : await getCompteByNumero(entrepriseId, accountCode(settings, 'fournisseurs'), executor, cache);
+  const compteTresorerie = await resolveCompteTresorerie({
+    entrepriseId, modePaiement, compteBancaireId, executor, cache, settings,
+  });
   const compteEscompte = Number(escompteMontant) > 0
-    ? await getCompteByNumero(entrepriseId, '765', executor)
+    ? await getCompteByNumero(entrepriseId, accountCode(settings, 'escomptesObtenus'), executor, cache)
     : null;
   const ecrituresLignes = compte401 && compteTresorerie && (Number(escompteMontant) <= 0 || compteEscompte)
     ? buildSupplierPaymentDiscountLines({
@@ -535,7 +576,8 @@ export async function createEcriturePaiementFournisseur(params) {
     numeroPiece: reference,
     lignes: ecrituresLignes,
     valide: true,
-    executor
+    executor,
+    cache
   });
 }
 
@@ -557,11 +599,13 @@ export async function createEcriturePaiementClient(params) {
   const journalCode = modePaiement === 'especes' ? JOURNAL_CODES.CAISSE : JOURNAL_CODES.BANQUE;
   const journalNom = modePaiement === 'especes' ? 'Journal de Caisse' : 'Journal de Banque';
 
-  const compte411 = clientCompteId ? await getCompteById(clientCompteId, executor, cache) : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.CLIENTS, executor, cache);
-  const compteNumero = getCustomerReceiptAccountNumber(modePaiement);
-  const compteTresorerie = await getCompteByNumero(entrepriseId, compteNumero, executor, cache);
+  const settings = await loadAccountingSettings(entrepriseId, executor, cache);
+  const compte411 = clientCompteId ? await getCompteById(clientCompteId, executor, cache) : await getCompteByNumero(entrepriseId, accountCode(settings, 'clients'), executor, cache);
+  const compteTresorerie = await resolveCompteTresorerie({
+    entrepriseId, modePaiement, compteBancaireId, executor, cache, settings,
+  });
   const compteEscompte = Number(escompteMontant) > 0
-    ? await getCompteByNumero(entrepriseId, '665', executor, cache)
+    ? await getCompteByNumero(entrepriseId, accountCode(settings, 'escomptesAccordes'), executor, cache)
     : null;
   const ecrituresLignes = compteTresorerie && compte411 && (Number(escompteMontant) <= 0 || compteEscompte)
     ? buildCustomerPaymentLines({
@@ -604,7 +648,9 @@ export async function createEcritureDepense(params) {
     description,
     montant,
     modePaiement,
-    categorieCompte
+    compteBancaireId = null,
+    executor = db,
+    cache = null
   } = params;
 
   const journalCode = modePaiement === 'especes' ? JOURNAL_CODES.CAISSE : JOURNAL_CODES.BANQUE;
@@ -614,10 +660,11 @@ export async function createEcritureDepense(params) {
   // - On débite le compte Personnel - Avances (421) pour solder l'avance faite par l'employé
   // - On crédite la trésorerie (52 ou 57) pour le décaissement
   // Note: La charge a déjà été comptabilisée lors de l'approbation de la dépense
-  const compteAvance = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.PERSONNEL_AVANCES);
-  const compteTresorerie = modePaiement === 'especes' 
-    ? await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.CAISSE)
-    : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.BANQUE);
+  const settings = await loadAccountingSettings(entrepriseId, executor, cache);
+  const compteAvance = await getCompteByNumero(entrepriseId, accountCode(settings, 'personnel'), executor, cache);
+  const compteTresorerie = await resolveCompteTresorerie({
+    entrepriseId, modePaiement, compteBancaireId, executor, cache, settings,
+  });
 
   const ecrituresLignes = [];
 
@@ -657,7 +704,9 @@ export async function createEcritureDepense(params) {
     // validé comme l'encaissement client, sinon la dette reste un actif
     // au bilan alors que l'argent a quitté la caisse (exercice 2026 :
     // D 421 / C 57 valide=false, 421 soldé de 15 000).
-    valide: true
+    valide: true,
+    executor,
+    cache
   });
 }
 
@@ -675,7 +724,8 @@ export async function createEcritureChargeNoteFraisLite(params) {
     dateDepense,
     description,
     montant,
-    numeroCompteCharge,
+    numeroCompteCharge = null,
+    categorieNom = null,
     executor = db,
     cache = null
   } = params;
@@ -685,19 +735,21 @@ export async function createEcritureChargeNoteFraisLite(params) {
     throw Object.assign(new Error('Le montant de la dépense approuvée est invalide.'), { status: 400 });
   }
 
-  // Ventile la charge par catégorie (613 loyer, 624 transport, …),
-  // repli sur 62 comme pour les dépenses Lite directes.
-  let compteCharge = numeroCompteCharge
-    ? await getCompteByNumero(entrepriseId, numeroCompteCharge, executor, cache)
-    : null;
-  if (!compteCharge) compteCharge = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.AUTRES_CHARGES_EXTERNES, executor, cache);
-  const compteAvance = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.PERSONNEL_AVANCES, executor, cache);
+  // Ventile la charge par catégorie selon les réglages de
+  // l'entreprise (défauts : 613 loyer, 624 transport, …, repli 62).
+  // Aucun code n'est bloqué : un compte de charge défini par
+  // l'utilisateur hors classe 6 est accepté tel quel.
+  const settings = await loadAccountingSettings(entrepriseId, executor, cache);
+  const numeroCharge = numeroCompteCharge || resolveCompteChargeLite(categorieNom, description, settings);
+  let compteCharge = await getCompteByNumero(entrepriseId, numeroCharge, executor, cache);
+  if (!compteCharge) compteCharge = await getCompteByNumero(entrepriseId, accountCode(settings, 'autresChargesExternes'), executor, cache);
+  const compteAvance = await getCompteByNumero(entrepriseId, accountCode(settings, 'personnel'), executor, cache);
 
-  if (!compteCharge || !String(compteCharge.numero).startsWith('6')) {
-    throw Object.assign(new Error('La catégorie doit être liée à un compte de charge actif de classe 6.'), { status: 400 });
+  if (!compteCharge) {
+    throw Object.assign(new Error('Le compte de charge configuré est introuvable dans le plan comptable de l’entreprise.'), { status: 400 });
   }
-  if (!compteAvance?.actif) {
-    throw Object.assign(new Error('Le compte d’avances au personnel (421) est requis pour comptabiliser cette dépense.'), { status: 400 });
+  if (!compteAvance) {
+    throw Object.assign(new Error(`Le compte personnel configuré (${accountCode(settings, 'personnel')}) est requis pour comptabiliser cette dépense.`), { status: 400 });
   }
 
   const reference = `DEP-${Number(depenseId)}`;
@@ -733,18 +785,18 @@ export async function createEcritureChargeNoteFraisLite(params) {
 // Comptes du plan Lite : loyer 613, transport 624, électricité/eau 6051.
 // Repli : 62 « Autres services extérieurs » (comportement historique).
 const REGLES_COMPTE_CHARGE_LITE = [
-  { mots: ['loyer', 'location', 'bail', 'immobilier', 'loyers'], compte: '613' },
-  { mots: ['transport', 'deplacement', 'carburant', 'essence', 'voyage', 'mission', 'reception'], compte: '624' },
-  { mots: ['electricite', 'eau', 'energie'], compte: '6051' },
-  { mots: ['fourniture', 'papeterie', 'bureau'], compte: '6053' },
-  { mots: ['telephone', 'telecommunication', 'internet', 'telecom'], compte: '625' },
-  { mots: ['honoraire', 'avocat', 'expert', 'consultant', 'intermediaire', 'notaire', 'comptable'], compte: '6226' },
-  { mots: ['publicite', 'marketing', 'communication', 'affiche'], compte: '623' },
-  { mots: ['entretien', 'reparation', 'maintenance'], compte: '615' },
-  { mots: ['assurance'], compte: '616' },
-  { mots: ['bancaire', 'banque', 'frais bancaire'], compte: '626' },
-  { mots: ['salaire', 'personnel', 'paie', 'remuneration'], compte: '641' },
-  { mots: ['impot', 'taxe', 'patente'], compte: '631' },
+  { mots: ['loyer', 'location', 'bail', 'immobilier', 'loyers'], cle: 'chargeLoyer' },
+  { mots: ['transport', 'deplacement', 'carburant', 'essence', 'voyage', 'mission', 'reception'], cle: 'chargeTransport' },
+  { mots: ['electricite', 'eau', 'energie'], cle: 'chargeElectriciteEau' },
+  { mots: ['fourniture', 'papeterie', 'bureau'], cle: 'chargeFournitures' },
+  { mots: ['telephone', 'telecommunication', 'internet', 'telecom'], cle: 'chargeTelecom' },
+  { mots: ['honoraire', 'avocat', 'expert', 'consultant', 'intermediaire', 'notaire', 'comptable'], cle: 'chargeHonoraires' },
+  { mots: ['publicite', 'marketing', 'communication', 'affiche'], cle: 'chargePublicite' },
+  { mots: ['entretien', 'reparation', 'maintenance'], cle: 'chargeEntretien' },
+  { mots: ['assurance'], cle: 'chargeAssurance' },
+  { mots: ['bancaire', 'banque', 'frais bancaire'], cle: 'chargeFraisBancaires' },
+  { mots: ['salaire', 'personnel', 'paie', 'remuneration'], cle: 'chargePersonnel' },
+  { mots: ['impot', 'taxe', 'patente'], cle: 'chargeImpotsTaxes' },
 ];
 
 function normaliserTexteCharge(texte) {
@@ -753,15 +805,15 @@ function normaliserTexteCharge(texte) {
     .replace(/[^a-z0-9 ]/g, ' ');
 }
 
-export function resolveCompteChargeLite(categorieNom, description) {
+export function resolveCompteChargeLite(categorieNom, description, settings = null) {
   // Correspondance par mot : un mot-clé correspond si un mot du texte
   // l'égale ou commence par lui (« honoraires », « fournitures », « loyers »).
   // « eau » ne correspond donc pas à « nouveau » (le mot ne commence pas par « eau »).
   const mots = `${normaliserTexteCharge(categorieNom)} ${normaliserTexteCharge(description)}`.split(/\s+/).filter(Boolean);
   for (const regle of REGLES_COMPTE_CHARGE_LITE) {
-    if (regle.mots.some((mot) => mots.some((motTexte) => motTexte === mot || motTexte.startsWith(mot)))) return regle.compte;
+    if (regle.mots.some((mot) => mots.some((motTexte) => motTexte === mot || motTexte.startsWith(mot)))) return accountCode(settings, regle.cle);
   }
-  return COMPTES_SYSCOHADA.AUTRES_CHARGES_EXTERNES;
+  return accountCode(settings, 'autresChargesExternes');
 }
 
 export async function createEcritureDepenseLite(params) {
@@ -773,18 +825,22 @@ export async function createEcritureDepenseLite(params) {
     montant,
     modePaiement = 'especes',
     categorieNom = null,
+    compteBancaireId = null,
     executor = db,
     cache = null
   } = params;
 
-  // Ventile la charge par catégorie (613 loyer, 624 transport, 6051 électricité…).
-  // Repli sur 62 si le compte ciblé n'existe pas dans le plan de l'entreprise.
-  const numeroCharge = resolveCompteChargeLite(categorieNom, description);
+  // Ventile la charge par catégorie selon les réglages de
+  // l'entreprise (défauts 613 loyer, 624 transport, 6051 électricité…).
+  // Repli sur le compte « autres charges externes » configuré si le
+  // compte ciblé n'existe pas dans le plan de l'entreprise.
+  const settings = await loadAccountingSettings(entrepriseId, executor, cache);
+  const numeroCharge = resolveCompteChargeLite(categorieNom, description, settings);
   let compteCharge = await getCompteByNumero(entrepriseId, numeroCharge, executor, cache);
-  if (!compteCharge) compteCharge = await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.AUTRES_CHARGES_EXTERNES, executor, cache);
-  const compteTresorerie = modePaiement === 'especes'
-    ? await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.CAISSE, executor, cache)
-    : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.BANQUE, executor, cache);
+  if (!compteCharge) compteCharge = await getCompteByNumero(entrepriseId, accountCode(settings, 'autresChargesExternes'), executor, cache);
+  const compteTresorerie = await resolveCompteTresorerie({
+    entrepriseId, modePaiement, compteBancaireId, executor, cache, settings,
+  });
 
   if (!compteCharge || !compteTresorerie) {
     throw new Error('Les comptes de charge et de trésorerie doivent être configurés avant d’enregistrer cette dépense.');
@@ -823,6 +879,7 @@ export async function createEcriturePaiementImpot(params) {
     montant,
     periode,
     modePaiement = 'virement',
+    compteBancaireId = null,
     // Exécuteur (transaction du seed démo) et cache — sans eux,
     // l'écriture sortait de la transaction (même correctif que
     // createEcritureFactureAchat, 3 déc. 2026).
@@ -833,15 +890,20 @@ export async function createEcriturePaiementImpot(params) {
   const journalCode = modePaiement === 'especes' ? JOURNAL_CODES.CAISSE : JOURNAL_CODES.BANQUE;
   const journalNom = modePaiement === 'especes' ? 'Journal de Caisse' : 'Journal de Banque';
 
-  // Pour TVA: débiter le compte 4434 (TVA due à l'État) pour solder la dette fiscale
-  // Pour autres impôts: débiter le compte 44 (État et collectivités)
-  const compteImpot = typeImpot === 'tva'
-    ? await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ETAT_TVA_DUE, executor, cache)
-    : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.ETAT_IMPOTS, executor, cache);
+  // Pour TVA : débiter le compte « TVA due » configuré (défaut 4434)
+  // pour solder la dette fiscale. Pour les autres impôts : le compte
+  // « État — impôts et taxes » configuré (défaut 44).
+  const settings = await loadAccountingSettings(entrepriseId, executor, cache);
+  const compteImpot = await getCompteByNumero(
+    entrepriseId,
+    accountCode(settings, typeImpot === 'tva' ? 'tvaDue' : 'etatImpots'),
+    executor,
+    cache,
+  );
 
-  const compteTresorerie = modePaiement === 'especes'
-    ? await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.CAISSE, executor, cache)
-    : await getCompteByNumero(entrepriseId, COMPTES_SYSCOHADA.BANQUE, executor, cache);
+  const compteTresorerie = await resolveCompteTresorerie({
+    entrepriseId, modePaiement, compteBancaireId, executor, cache, settings,
+  });
 
   const ecrituresLignes = [];
 

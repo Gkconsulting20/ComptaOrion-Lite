@@ -4,7 +4,8 @@ import { parametresFiscaux, declarationsFiscales, factures, comptesComptables, c
 import { eq, and, sql, gte, lte } from 'drizzle-orm';
 import crypto from 'crypto';
 import { createEcriturePaiementImpot } from '../services/comptabiliteService.js';
-import { enregistrerDecaissementTresorerie } from '../services/tresorerieService.js';
+import { enregistrerDecaissementTresorerie, assertTreasuryBehavior } from '../services/tresorerieService.js';
+import { accountCode, loadAccountingSettings } from '../services/accountingSettings.js';
 
 const router = express.Router();
 
@@ -47,30 +48,36 @@ router.get('/tva/resume', async (req, res) => {
     const { dateDebut, dateFin } = req.query;
     const eId = req.entrepriseId;
     
-    // Calculer TVA Collectée - solde crédit des comptes 443 (parent), 4431
-    // (ventes) et 4432 (prestations). Le compte 4434 (TVA due à l'État) est
-    // EXCLU : il est débité lors du paiement de la TVA, ce n'est pas de la
-    // TVA collectée sur la période.
+    // TVA collectée/déductible selon les comptes configurés par
+    // l'entreprise (défauts 443 / 445 et leurs sous-comptes). Le
+    // compte « TVA due » configuré (défaut 4434) est EXCLU de la
+    // collectée : il est débité lors du paiement de la TVA, ce n'est
+    // pas de la TVA collectée sur la période.
+    const settings = await loadAccountingSettings(eId, db);
+    const compteTvaCollectee = accountCode(settings, 'tvaCollectee');
+    const compteTvaDue = accountCode(settings, 'tvaDue');
+    const compteTvaDeductible = accountCode(settings, 'tvaDeductible');
     const tvaCollecteeData = await db.execute(sql`
       SELECT COALESCE(SUM(le.credit), 0) - COALESCE(SUM(le.debit), 0) as montant
       FROM lignes_ecriture le
       JOIN ecritures e ON le.ecriture_id = e.id
       JOIN comptes_comptables cc ON le.compte_comptable_id = cc.id
       WHERE e.entreprise_id = ${eId}
-      AND (cc.numero = '443' OR cc.numero LIKE '4431%' OR cc.numero LIKE '4432%')
+      AND (cc.numero = ${compteTvaCollectee} OR cc.numero LIKE ${compteTvaCollectee + '%'})
+      AND cc.numero <> ${compteTvaDue} AND cc.numero NOT LIKE ${compteTvaDue + '%'}
       ${dateDebut ? sql`AND e.date_ecriture >= ${dateDebut}` : sql``}
       ${dateFin ? sql`AND e.date_ecriture <= ${dateFin}` : sql``}
     `);
 
-    // Calculer TVA Déductible - solde débit des comptes 445 (parent) et
-    // 4451/4452/4453 (immobilisations, achats, services).
+    // TVA déductible : solde débit du compte configuré et de ses
+    // sous-comptes (défaut 445, 4451/4452/4453).
     const tvaDeductibleData = await db.execute(sql`
       SELECT COALESCE(SUM(le.debit), 0) - COALESCE(SUM(le.credit), 0) as montant
       FROM lignes_ecriture le
       JOIN ecritures e ON le.ecriture_id = e.id
       JOIN comptes_comptables cc ON le.compte_comptable_id = cc.id
       WHERE e.entreprise_id = ${eId}
-      AND (cc.numero = '445' OR cc.numero LIKE '445%')
+      AND (cc.numero = ${compteTvaDeductible} OR cc.numero LIKE ${compteTvaDeductible + '%'})
       ${dateDebut ? sql`AND e.date_ecriture >= ${dateDebut}` : sql``}
       ${dateFin ? sql`AND e.date_ecriture <= ${dateFin}` : sql``}
     `);
@@ -425,6 +432,24 @@ router.post('/declarations/:id/payer', async (req, res) => {
       }
     }
 
+    // Réglages de trésorerie (compte bancaire exigé / découvert
+    // bloqué) : contrôlés avant de marquer la déclaration payée.
+    try {
+      await assertTreasuryBehavior({
+        entrepriseId: req.entrepriseId,
+        montant: parseFloat(declaration.montant),
+        modePaiement,
+        compteBancaireId: compteBancaireId ? parseInt(compteBancaireId) : null,
+        direction: 'decaissement',
+        executor: db,
+      });
+    } catch (behaviorError) {
+      return res.status(behaviorError.status || 400).json({
+        success: false,
+        message: behaviorError.message
+      });
+    }
+
     // Mettre à jour le statut de la déclaration
     const [updated] = await db
       .update(declarationsFiscales)
@@ -445,7 +470,8 @@ router.post('/declarations/:id/payer', async (req, res) => {
         typeImpot: declaration.type,
         montant: parseFloat(declaration.montant),
         periode: declaration.periode,
-        modePaiement
+        modePaiement,
+        compteBancaireId: compteBancaireId ? parseInt(compteBancaireId) : null
       });
       console.log(`Écriture comptable créée pour paiement impôt ${declaration.type} - ${declaration.periode}`);
     } catch (comptaError) {

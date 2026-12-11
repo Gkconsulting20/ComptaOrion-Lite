@@ -1,5 +1,6 @@
 import express from 'express';
 import { db } from '../db.js';
+import { accountCode, loadAccountingSettings } from '../services/accountingSettings.js';
 import { produits, categoriesStock, entrepots, stockParEntrepot, mouvementsStock, alertesStock, inventairesTournants, bonsReception, lignesReception, fournisseurs, ecritures, lignesEcritures, comptesComptables, journaux } from '../schema.js';
 import { eq, and, desc, sql } from 'drizzle-orm';
 import { logAudit, extractAuditInfo } from '../utils/auditLogger.js';
@@ -674,13 +675,22 @@ router.post('/receptions/:id/valider', async (req, res) => {
       journalId = newJournal.rows[0].id;
     }
 
-    // Trouver les comptes comptables (31x Stock marchandises et 408 Fournisseurs factures non parvenues)
+    // Comptes configurés par l'entreprise (défauts 311 stock et 408
+    // fournisseurs factures non parvenues) : code exact d'abord, sinon
+    // sous-compte le plus court.
+    const settings = await loadAccountingSettings(req.entrepriseId, db);
+    const numeroStock = accountCode(settings, 'stock');
+    const numeroPont = accountCode(settings, 'fournisseursFacturesNonParvenues');
     const compteStockResult = await db.execute(sql`
-      SELECT id FROM comptes_comptables WHERE entreprise_id = ${req.entrepriseId} AND numero LIKE '31%' LIMIT 1
+      SELECT id FROM comptes_comptables WHERE entreprise_id = ${req.entrepriseId}
+        AND (numero = ${numeroStock} OR numero LIKE ${numeroStock + '%'})
+      ORDER BY (numero = ${numeroStock}) DESC, length(numero), numero LIMIT 1
     `);
-    
+
     const comptePontResult = await db.execute(sql`
-      SELECT id FROM comptes_comptables WHERE entreprise_id = ${req.entrepriseId} AND numero LIKE '408%' LIMIT 1
+      SELECT id FROM comptes_comptables WHERE entreprise_id = ${req.entrepriseId}
+        AND (numero = ${numeroPont} OR numero LIKE ${numeroPont + '%'})
+      ORDER BY (numero = ${numeroPont}) DESC, length(numero), numero LIMIT 1
     `);
 
     let compteStockId = compteStockResult.rows?.[0]?.id;
@@ -690,7 +700,7 @@ router.post('/receptions/:id/valider', async (req, res) => {
     if (!compteStockId) {
       const newCompte = await db.execute(sql`
         INSERT INTO comptes_comptables (entreprise_id, numero, intitule, classe, type) 
-        VALUES (${req.entrepriseId}, '311', 'Stock de marchandises', '3', 'actif') RETURNING id
+        VALUES (${req.entrepriseId}, ${numeroStock}, 'Stock de marchandises', ${numeroStock.charAt(0)}, 'actif') RETURNING id
       `);
       compteStockId = newCompte.rows[0].id;
     }
@@ -698,7 +708,7 @@ router.post('/receptions/:id/valider', async (req, res) => {
     if (!comptePontId) {
       const newCompte = await db.execute(sql`
         INSERT INTO comptes_comptables (entreprise_id, numero, intitule, classe, type) 
-        VALUES (${req.entrepriseId}, '408', 'Fournisseurs - Factures non parvenues', '4', 'passif') RETURNING id
+        VALUES (${req.entrepriseId}, ${numeroPont}, 'Fournisseurs - Factures non parvenues', ${numeroPont.charAt(0)}, 'passif') RETURNING id
       `);
       comptePontId = newCompte.rows[0].id;
     }
