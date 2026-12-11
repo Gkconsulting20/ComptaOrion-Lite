@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'wouter';
 import api from './api.js';
 import { Login } from './pages/Login';
-import { cacheRead, cacheWrite, clearDemoScope, listQueue, queueWrite, removeQueue } from './liteDb.js';
+import { cacheRead, cacheWrite, listQueue, queueWrite, removeQueue } from './liteDb.js';
 import AiAssistant from './AiAssistant.jsx';
 import PaymentAnalysis from './PaymentAnalysis.jsx';
 import FinancialStatements from './FinancialStatements.jsx';
@@ -34,12 +34,13 @@ const normalizeAchat = (row) => {
 const operationId = () => `lite-${Date.now().toString(36)}-${crypto.randomUUID?.() || Math.random().toString(36).slice(2)}`;
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
-function DemoBanner({ t, onReset, onCreateAccount, onQuit }) {
+// Démo figée en lecture seule (Cap, 11 déc. 2026) : pas de bouton de
+// réinitialisation visiteur, les données ne se modifient pas.
+function DemoBanner({ t, onCreateAccount, onQuit }) {
   return <div className="demo-banner" data-testid="banner-demo" role="status">
-    <span><strong>{t('Démonstration', 'Demonstration')}</strong> — {t('Données fictives, ne saisissez aucune donnée réelle.', 'Fictitious data — do not enter any real data.')}</span>
+    <span><strong>{t('Démonstration', 'Demonstration')}</strong> — {t('Données fictives figées, en lecture seule. Pour tester avec vos propres données, démarrez l’essai gratuit de 30 jours.', 'Frozen fictitious data, read-only. To test with your own data, start the free 30-day trial.')}</span>
     <span className="demo-banner-actions">
-      <button type="button" onClick={onCreateAccount}>{t('Créer mon compte', 'Create my account')}</button>
-      <button type="button" onClick={onReset}>{t('Réinitialiser la démo', 'Reset the demo')}</button>
+      <button type="button" onClick={onCreateAccount}>{t('Essai gratuit 30 jours', 'Free 30-day trial')}</button>
       <button type="button" onClick={onQuit}>{t('Quitter la démo', 'Leave the demo')}</button>
     </span>
   </div>;
@@ -267,26 +268,8 @@ function LiteShell({ user, onLogout }) {
     ['token', 'refreshToken', 'sessionId', 'user', 'entrepriseId', 'entreprise', 'demo'].forEach((key) => localStorage.removeItem(key));
     onLogout?.();
   };
-  // Démo : réinitialisation (nouvelle démo seedée neuve, session
-  // remplacée, cache IndexedDB du scope vidé) et conversion.
-  const resetDemo = async () => {
-    if (!window.confirm('Réinitialiser la démonstration ? Toutes les modifications faites dans cette démo seront perdues.')) return;
-    setToast(t('Réinitialisation de la démo…', 'Resetting the demo…'));
-    try {
-      const data = await api.post('/auth/demo/reset', {});
-      await clearDemoScope(scope, `lite-data-${user.entrepriseId || user.id}`);
-      localStorage.setItem('token', data.token);
-      localStorage.setItem('refreshToken', data.refreshToken);
-      localStorage.setItem('user', JSON.stringify(data.user));
-      localStorage.setItem('entrepriseId', data.user.entrepriseId);
-      localStorage.setItem('demo', '1');
-      if (data.entreprise) localStorage.setItem('entreprise', JSON.stringify(data.entreprise));
-      if (data.session?.id) localStorage.setItem('sessionId', data.session.id);
-      window.location.reload();
-    } catch (error) {
-      setToast(error?.message || t('Impossible de réinitialiser la démo.', 'Could not reset the demo.'));
-    }
-  };
+  // Démo figée (Cap, 11 déc. 2026) : aucune réinitialisation visiteur,
+  // la conversion crée un vrai compte.
   const createAccountFromDemo = () => {
     localStorage.setItem('lite-initial-mode', 'register');
     logout();
@@ -316,7 +299,7 @@ function LiteShell({ user, onLogout }) {
   if (page === 'commercial' && isPlatformOwner) return <CommercialSpace onBack={() => setPage('today')} />;
   return <div className="lite-app">
       <aside className="lite-sidebar"><div className="lite-brand"><img src="/logo-comptaorion.png" alt="" /><span>ComptaOrion <b>Lite</b></span></div><nav>{navGroups.map(group => { const items = nav.filter(([id]) => group.ids.includes(id)); if (!items.length) return null; return <div key={group.label} className="lite-side-group"><div className="lite-side-label">{group.label}</div>{items.map(([id, label, mark]) => <button key={id} data-testid={`nav-${id}`} className={page === id ? 'active' : ''} onClick={() => goTo(id)}><i>{mark}</i>{label}</button>)}</div>; })}</nav><div className="lite-side-foot"><div className="lite-side-user"><span className="avatar">{(user.prenom || user.nom || 'O').slice(0, 1).toUpperCase()}</span><span>{user.prenom || user.nom || 'Mon entreprise'}</span></div><button className="lite-logout" data-testid="button-logout" onClick={logout}><span aria-hidden="true">↪</span>{t('Se déconnecter', 'Log out')}</button></div></aside>
-       <main className="lite-main">{isDemo && <DemoBanner t={t} onReset={resetDemo} onCreateAccount={createAccountFromDemo} onQuit={logout} />}<header className="lite-topbar"><div><span className={`network-dot ${online ? 'is-online' : ''}`}></span>{online ? t('En ligne', 'Online') : t('Hors connexion', 'Offline')}</div><div className="top-actions"><Link className="lite-guide-link" href="/guide">{t('Guide', 'Guide')}</Link>{isPlatformOwner && <button className="owner-portal-link" data-testid="nav-commercial-mobile" onClick={() => setPage('commercial')}>{t('Espace commercial', 'Commercial space')}</button>}{pending > 0 && <button className="sync-pill" onClick={syncQueue}>{pending} {t('à synchroniser', 'pending')}</button>}<button className="mobile-menu" onClick={() => setPage('today')}>ComptaOrion <b>Lite</b></button><button className="mobile-logout" data-testid="button-logout-mobile" onClick={logout}>{t('Déconnexion', 'Log out')}</button></div></header><div className="lite-content"><div className="lite-page">{loadError && <div className="lite-error" role="alert"><span>{loadError}</span> <button className="text-button" type="button" onClick={load}>{t('Réessayer', 'Retry')}</button></div>}{page === 'today' && <ModuleErrorBoundary key="today" onBack={() => goTo('today')}><Today data={visibleData} settings={settings} t={t} setPage={goTo} /></ModuleErrorBoundary>}
+       <main className="lite-main">{isDemo && <DemoBanner t={t} onCreateAccount={createAccountFromDemo} onQuit={logout} />}<header className="lite-topbar"><div><span className={`network-dot ${online ? 'is-online' : ''}`}></span>{online ? t('En ligne', 'Online') : t('Hors connexion', 'Offline')}</div><div className="top-actions"><Link className="lite-guide-link" href="/guide">{t('Guide', 'Guide')}</Link>{isPlatformOwner && <button className="owner-portal-link" data-testid="nav-commercial-mobile" onClick={() => setPage('commercial')}>{t('Espace commercial', 'Commercial space')}</button>}{pending > 0 && <button className="sync-pill" onClick={syncQueue}>{pending} {t('à synchroniser', 'pending')}</button>}<button className="mobile-menu" onClick={() => setPage('today')}>ComptaOrion <b>Lite</b></button><button className="mobile-logout" data-testid="button-logout-mobile" onClick={logout}>{t('Déconnexion', 'Log out')}</button></div></header><div className="lite-content"><div className="lite-page">{loadError && <div className="lite-error" role="alert"><span>{loadError}</span> <button className="text-button" type="button" onClick={load}>{t('Réessayer', 'Retry')}</button></div>}{page === 'today' && <ModuleErrorBoundary key="today" onBack={() => goTo('today')}><Today data={visibleData} settings={settings} t={t} setPage={goTo} /></ModuleErrorBoundary>}
         {page === 'client' && <ModuleErrorBoundary key={`client:${pageTab || ''}`} onBack={() => goTo('today')}><ClientModule key={`client:${pageTab || ''}`} initialTab={pageTab} data={visibleData} rawData={data} settings={settings} t={t} write={write} reload={load} notify={setToast} /></ModuleErrorBoundary>}
       {page === 'fournisseur' && <ModuleErrorBoundary key={`fournisseur:${pageTab || ''}`} onBack={() => goTo('today')}><FournisseurModule key={`fournisseur:${pageTab || ''}`} initialTab={pageTab} data={visibleData} settings={settings} t={t} write={write} reload={load} notify={setToast} goTo={goTo} /></ModuleErrorBoundary>}
        {page === 'expenses' && <ModuleErrorBoundary key="expenses" onBack={() => goTo('today')}><Expenses data={visibleData} user={user} settings={settings} t={t} write={write} reload={load} /></ModuleErrorBoundary>}

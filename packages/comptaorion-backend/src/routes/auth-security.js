@@ -7,6 +7,7 @@ import { eq, and, gt, isNull, sql } from 'drizzle-orm';
 import { getSaasAccess, trialAccessMiddleware } from '../trial-access.js';
 import emailService from '../services/emailService.js';
 import { isEmailVerificationRequired } from '../services/emailVerification.js';
+import { demoReadOnlyMiddleware } from '../middleware/demoGuard.js';
 
 const router = express.Router();
 
@@ -180,7 +181,7 @@ router.post('/logout', authMiddleware, async (req, res) => {
 // CHANGEMENT DE MOT DE PASSE (restructuration Lite, 3 déc. 2026, Cap)
 // ==========================================
 
-router.post('/change-password', authMiddleware, async (req, res) => {
+router.post('/change-password', authMiddleware, demoReadOnlyMiddleware, async (req, res) => {
   try {
     const { motDePasseActuel, nouveauMotDePasse } = req.body;
 
@@ -419,7 +420,7 @@ router.get('/sessions', authMiddleware, trialAccessMiddleware, async (req, res) 
   }
 });
 
-router.delete('/sessions/:sessionId', authMiddleware, trialAccessMiddleware, async (req, res) => {
+router.delete('/sessions/:sessionId', authMiddleware, demoReadOnlyMiddleware, trialAccessMiddleware, async (req, res) => {
   try {
     await db.update(sessions).set({
       logoutAt: new Date()

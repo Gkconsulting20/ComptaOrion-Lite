@@ -36,12 +36,21 @@
 // - Ventes HT 3 740 000 ; achats HT 2 059 000.
 // - Opérations du JOUR (datées de `now`, régénérées à chaque reset) :
 //   2 factures clients payées (mobile_money + espèces), 1 note de
-//   frais remboursée, 1 facture fournisseur impayée — pour que le
+//   frais remboursée, 1 facture fournisseur partiellement payée
+//   (loyer 88 500 TTC, acompte espèces 30 000) — pour que le
 //   tableau de bord, l'onglet Reçus et le rapport du jour ne soient
 //   pas vides. Totaux avec le jour : 38 factures de vente
 //   (TTC 4 548 900), 45 factures d'achat (TTC 2 518 120),
-//   13 notes de frais (240 000), 208 écritures ; résultat 2025
-//   inchangé (+1 412 500).
+//   13 notes de frais remboursées (240 000), 210 écritures ;
+//   résultat 2025 inchangé (+1 412 500).
+// - Opérations RÉCENTES (démo complète, Cap 11 déc. 2026 — montrer
+//   aussi les états non terminés, datées de `now` − 2/3 jours) :
+//   1 facture client brouillon (conseil 3 h, TTC 70 800, écriture
+//   comme la route de création) et 1 note de frais EN ATTENTE
+//   d'approbation (20 000, aucune écriture avant approbation).
+//   Totaux en base : 39 factures de vente, 45 factures d'achat,
+//   14 notes de frais (13 remboursées + 1 en attente), 210 écritures ;
+//   solde clients 318 900, solde fournisseurs 176 500.
 //
 // Structure suivie : restructuration validée par Cap le 30 nov. 2026
 // (6 modules : Aujourd'hui, Client, Fournisseur, Trésorerie, Dépenses,
@@ -530,7 +539,9 @@ export async function seedDemoEnterprise(entrepriseId, userId, tx, { token, refr
     rapprochements: [],
     cloture: null,
     // Opérations du jour (datées de `now`, régénérées à chaque reset).
-    jour: { date: null, factures: 0, ventesTTC: 0, encaissements: 0, depenses: 0, depensesMontant: 0, facturesAchat: 0, achatsTTC: 0 },
+    jour: { date: null, factures: 0, ventesTTC: 0, encaissements: 0, depenses: 0, depensesMontant: 0, facturesAchat: 0, achatsTTC: 0, decaissementsFournisseurs: 0 },
+    // Opérations récentes (états non terminés, Cap 11 déc. 2026).
+    recents: { factureBrouillonTTC: 0, noteFraisEnAttente: 0 },
   };
 
   // Comptes du seed préchargés en UNE requête (perf démo, 28 nov. 2026).
@@ -1079,10 +1090,46 @@ export async function seedDemoEnterprise(entrepriseId, userId, tx, { token, refr
     lines: [{ description: `Loyer bureau — ${moisJour}/${anneeJour}`, quantite: 1, prixUnitaire: 75000 }],
     compteAchatsNumero: '613',
   });
-  // Impayée : le relevé fournisseur et les décaissements « à payer »
-  // ont du contenu dans la période courante.
+  // Partiellement payée (acompte espèces 30 000) : le statut
+  // « partiellement_payee », l'historique des décaissements et le
+  // relevé fournisseur ont du contenu dans la période courante, et
+  // il reste 58 500 à payer.
+  await paySupplierInvoice(tx, ctx, loyerJour, {
+    montant: 30000, modePaiement: 'especes', date: jourISO,
+    compteBancaireId: null,
+    reference: `PAI-F-${anneeJour}-${entrepriseId}-0001`,
+  });
   summary.jour.facturesAchat = 1;
   summary.jour.achatsTTC = loyerJour.totalTTC;
+  summary.jour.decaissementsFournisseurs = 30000;
+
+  // --- Opérations RÉCENTES : états non terminés (Cap, 11 déc. 2026).
+  // La démo complète montre aussi ce qui est en cours : une facture
+  // brouillon (il y a 2 jours) et une note de frais en attente
+  // d'approbation (il y a 3 jours). Datées relativement à `now`
+  // pour rester « récentes » après chaque reset nocturne.
+  const ilYaJours = (n) => isoDate(new Date(now.getTime() - n * 24 * 60 * 60 * 1000));
+  const factureBrouillon = await createInvoice(tx, ctx, {
+    numero: ids.invoiceNumber(anneeJour, 3),
+    client: C2, date: ilYaJours(2), echeance: echeanceJour(C2.delaiPaiement),
+    statut: 'brouillon',
+    lines: [{ produitId: P4.id, description: P4.nom, quantite: 3, prixUnitaire: 20000 }],
+    notes: 'Facture brouillon — démonstration (régénérée à chaque reset).',
+  });
+  summary.recents.factureBrouillonTTC = factureBrouillon.totalTTC;
+  const [noteEnAttente] = await tx.insert(depenses).values({
+    entrepriseId, employeId: kofiUser.id, categorieId: categories.Mission.id,
+    montant: '20000.00', dateDepense: ilYaJours(3),
+    description: `Mission — Kofi Mensah — ${moisJour}/${anneeJour} (démo, en attente)`,
+    statut: 'en_attente', montantApprouve: '0', montantRembourse: '0',
+  }).returning();
+  for (const etape of ['manager', 'comptable']) {
+    await tx.insert(approvalsDepenses).values({
+      entrepriseId, depenseId: noteEnAttente.id, etape,
+      statut: 'en_attente', approbateurId: userId,
+    });
+  }
+  summary.recents.noteFraisEnAttente = 20000;
 
   // Session (comme au login) + audit de connexion.
   if (token && refreshToken) {

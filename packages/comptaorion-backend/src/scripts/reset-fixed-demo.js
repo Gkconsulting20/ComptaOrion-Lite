@@ -36,8 +36,9 @@ const ATTENDU = {
   notesFrais2025: 12, tvaPayee: 302580, resultat2025: 1412500,
   jourFactures: 2, jourVentesTTC: 135700, jourEncaissements: 135700,
   jourDepenses: 1, jourDepensesMontant: 15000,
-  jourFacturesAchat: 1, jourAchatsTTC: 88500,
-  facturesBase: 38, facturesAchatBase: 45, ecrituresBase: 208, clientsBase: 4,
+  jourFacturesAchat: 1, jourAchatsTTC: 88500, jourDecaissementsFournisseurs: 30000,
+  factureBrouillonTTC: 70800, noteFraisEnAttente: 20000,
+  facturesBase: 39, facturesAchatBase: 45, ecrituresBase: 210, clientsBase: 4,
 };
 
 let failures = 0;
@@ -71,16 +72,19 @@ check('dépenses du jour', ATTENDU.jourDepenses, s.jour.depenses);
 check('montant dépenses du jour', ATTENDU.jourDepensesMontant, s.jour.depensesMontant);
 check('factures achat du jour', ATTENDU.jourFacturesAchat, s.jour.facturesAchat);
 check('achats TTC du jour', ATTENDU.jourAchatsTTC, s.jour.achatsTTC);
+check('décaissements fournisseurs du jour', ATTENDU.jourDecaissementsFournisseurs, s.jour.decaissementsFournisseurs);
+check('facture brouillon TTC (récente)', ATTENDU.factureBrouillonTTC, s.recents?.factureBrouillonTTC);
+check('note de frais en attente (récente)', ATTENDU.noteFraisEnAttente, s.recents?.noteFraisEnAttente);
 
 // Vérification indépendante en base (le résumé vient du seed lui-même).
 const pool = new pg.Pool({ connectionString: DATABASE_URL });
 const q = async (sql, params = []) => (await pool.query(sql, params)).rows;
 const [nbFactures] = await q('SELECT count(*)::int AS n FROM factures WHERE entreprise_id = $1', [entrepriseId]);
-check('factures en base (38)', ATTENDU.facturesBase, nbFactures.n);
+check('factures en base (39)', ATTENDU.facturesBase, nbFactures.n);
 const [nbFacturesAchat] = await q('SELECT count(*)::int AS n FROM factures_achat WHERE entreprise_id = $1', [entrepriseId]);
 check('factures achat en base (45)', ATTENDU.facturesAchatBase, nbFacturesAchat.n);
 const [nbEcritures] = await q('SELECT count(*)::int AS n FROM ecritures WHERE entreprise_id = $1', [entrepriseId]);
-check('écritures en base (208)', ATTENDU.ecrituresBase, nbEcritures.n);
+check('écritures en base (210)', ATTENDU.ecrituresBase, nbEcritures.n);
 const [nbClients] = await q('SELECT count(*)::int AS n FROM clients WHERE entreprise_id = $1', [entrepriseId]);
 check('clients en base (4)', ATTENDU.clientsBase, nbClients.n);
 const [grandLivre] = await q(

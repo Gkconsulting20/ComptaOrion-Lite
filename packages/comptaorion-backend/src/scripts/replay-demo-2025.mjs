@@ -80,10 +80,13 @@ check('dépenses du jour', 1, s.jour.depenses);
 check('montant dépenses du jour', 15000, s.jour.depensesMontant);
 check('factures achat du jour', 1, s.jour.facturesAchat);
 check('achats TTC du jour', 88500, s.jour.achatsTTC);
+check('décaissements fournisseurs du jour (acompte loyer)', 30000, s.jour.decaissementsFournisseurs);
+check('facture brouillon TTC (récente)', 70800, s.recents?.factureBrouillonTTC);
+check('note de frais en attente (récente)', 20000, s.recents?.noteFraisEnAttente);
 
 // --- Invariants relus en base (2025 + jour).
 const [nbFactures] = await q('SELECT count(*)::int AS n FROM factures WHERE entreprise_id = $1', [E]);
-check('factures en base (36 + 2 du jour)', 38, nbFactures.n);
+check('factures en base (36 + 2 du jour + 1 brouillon)', 39, nbFactures.n);
 const [nbFacturesAchat] = await q('SELECT count(*)::int AS n FROM factures_achat WHERE entreprise_id = $1', [E]);
 check('factures achat en base (44 + 1 du jour)', 45, nbFacturesAchat.n);
 const [grandLivre] = await q(
@@ -92,16 +95,16 @@ const [grandLivre] = await q(
 );
 check('grand livre équilibré (débits = crédits)', fmt(grandLivre.d), fmt(grandLivre.c));
 const [nbEcritures] = await q('SELECT count(*)::int AS n FROM ecritures WHERE entreprise_id = $1', [E]);
-check('écritures en base (201 + 7 du jour)', 208, nbEcritures.n);
+check('écritures en base (201 + 8 du jour + 1 brouillon)', 210, nbEcritures.n);
 const [doublons] = await q(
   "SELECT count(*)::int AS n FROM (SELECT numero_ecriture FROM ecritures WHERE entreprise_id = $1 GROUP BY numero_ecriture HAVING count(*) > 1) x",
   [E],
 );
 check('numéros d’écriture uniques', 0, doublons.n);
 const [soldeClients] = await q('SELECT coalesce(sum(solde_du),0)::numeric AS total FROM clients WHERE entreprise_id = $1', [E]);
-check('solde clients total (à recevoir)', 248100, Number(soldeClients.total));
+check('solde clients total (à recevoir, brouillon inclus)', 318900, Number(soldeClients.total));
 const [soldeFournisseurs] = await q('SELECT coalesce(sum(solde_du),0)::numeric AS total FROM fournisseurs WHERE entreprise_id = $1', [E]);
-check('solde fournisseurs total (à payer, 118 000 + loyer du jour 88 500)', 206500, Number(soldeFournisseurs.total));
+check('solde fournisseurs total (à payer, 118 000 + loyer du jour 58 500 après acompte)', 176500, Number(soldeFournisseurs.total));
 const [nbTva] = await q("SELECT count(*)::int AS n, coalesce(sum(montant),0)::numeric AS total FROM declarations_fiscales WHERE entreprise_id = $1 AND type = 'tva' AND statut = 'payée'", [E]);
 check('déclarations TVA payées', 12, nbTva.n);
 check('montant TVA payée', 302580, Number(nbTva.total));
@@ -119,6 +122,12 @@ const [nonRapprochees] = await q(
 check('écritures banque 2025 non rapprochées', 0, nonRapprochees.n);
 const [nbNotes] = await q("SELECT count(*)::int AS n FROM depenses WHERE entreprise_id = $1 AND statut = 'remboursée'", [E]);
 check('notes de frais remboursées (12 + 1 du jour)', 13, nbNotes.n);
+const [nbNotesAttente] = await q("SELECT count(*)::int AS n FROM depenses WHERE entreprise_id = $1 AND statut = 'en_attente'", [E]);
+check('notes de frais en attente d’approbation', 1, nbNotesAttente.n);
+const [nbBrouillon] = await q("SELECT count(*)::int AS n FROM factures WHERE entreprise_id = $1 AND statut = 'brouillon'", [E]);
+check('factures brouillon', 1, nbBrouillon.n);
+const [nbPartielle] = await q("SELECT count(*)::int AS n FROM factures_achat WHERE entreprise_id = $1 AND statut = 'partiellement_payee'", [E]);
+check('factures achat partiellement payées', 1, nbPartielle.n);
 const [cloture] = await q("SELECT count(*)::int AS n FROM ecritures WHERE entreprise_id = $1 AND numero_ecriture LIKE 'CLO-2025-%'", [E]);
 check('écriture de clôture CLO-2025', 1, cloture.n);
 const [ouverture] = await q("SELECT count(*)::int AS n FROM ecritures WHERE entreprise_id = $1 AND numero_ecriture LIKE 'AN-2026-%'", [E]);
@@ -176,11 +185,11 @@ check('client intrus supprimé par le reset', 0, intrus.n);
 const [modifie] = await q("SELECT count(*)::int AS n FROM clients WHERE entreprise_id = $1 AND nom = 'CLIENT MODIFIÉ'", [E]);
 check('nom de client restauré', 0, modifie.n);
 const [nbFacturesApres] = await q('SELECT count(*)::int AS n FROM factures WHERE entreprise_id = $1', [E]);
-check('factures après reset (38)', 38, nbFacturesApres.n);
+check('factures après reset (39)', 39, nbFacturesApres.n);
 const [nbLignesJour] = await q("SELECT count(*)::int AS n FROM facture_items WHERE facture_id IN (SELECT id FROM factures WHERE entreprise_id = $1 AND date_facture = $2)", [E, aujourdhui]);
 check('lignes des factures du jour restaurées (1 + 1)', 2, nbLignesJour.n);
 const [nbEcrituresApres] = await q('SELECT count(*)::int AS n FROM ecritures WHERE entreprise_id = $1', [E]);
-check('écritures après reset (208)', 208, nbEcrituresApres.n);
+check('écritures après reset (210)', 210, nbEcrituresApres.n);
 
 // --- Nettoyage.
 const aSupprimer = [E];

@@ -70,6 +70,23 @@ export default function UserGuide() {
       </section>
 
       <div className="guide-content">
+        <section className="guide-section" id="demarrage">
+          <div>
+            <h2>Guide de démarrage</h2>
+            <ol>
+              <li><b>Découvrez la démo figée :</b> sur la page d’accueil, « Essayer la démo » ouvre une entreprise fictive complète en lecture seule. Parcourez les modules Aujourd’hui, Client, Fournisseur, Trésorerie, Dépenses et Réglages pour voir les fonctionnalités avec des données d’exemple — rien ne peut y être modifié.</li>
+              <li><b>Créez votre compte :</b> « Créer un compte », puis renseignez votre nom d’utilisateur, votre adresse e-mail, un mot de passe d’au moins 12 caractères, le nom de votre entreprise et votre taux de TVA (0 %, 18 % par défaut, ou taux personnalisé).</li>
+              <li><b>Vérifiez votre adresse e-mail :</b> saisissez le code à 6 chiffres reçu par e-mail. Votre essai gratuit de 30 jours démarre à cette vérification.</li>
+              <li><b>Configurez votre entreprise :</b> dans Réglages, complétez les informations de l’entreprise ; dans Trésorerie, créez vos comptes de banque, de caisse et de mobile money, avec leurs soldes d’ouverture.</li>
+              <li><b>Première vente :</b> dans Client, créez un client et vos prestations, émettez une facture, puis enregistrez l’encaissement depuis le compte client.</li>
+              <li><b>Au quotidien :</b> saisissez vos factures fournisseurs et décaissements dans Fournisseur, les dépenses des employés dans Dépenses, puis suivez le solde du jour, les reçus, le grand livre, le rapprochement bancaire et les rapports.</li>
+            </ol>
+            <div className="guide-final-actions">
+              <Link className="guide-back guide-back-primary" href="/">Commencer l’essai gratuit de 30 jours</Link>
+            </div>
+          </div>
+        </section>
+
         <section className="guide-section" id="forfaits">
           <div>
             <h2>Nos forfaits</h2>
@@ -94,7 +111,7 @@ export default function UserGuide() {
 
         <section className="guide-section">
           <div>
-            <h2>Ce que permet ComptaOrion Lite</h2>
+            <h2>Liste des fonctionnalités</h2>
             <ul>
               {features.map(([title, text]) => <li key={title}><b>{title} : </b>{text}</li>)}
             </ul>
@@ -110,6 +127,7 @@ export default function UserGuide() {
             <h2>Vérification de votre adresse e-mail</h2>
             <p>À l’inscription, un code à 6 chiffres est envoyé à votre adresse e-mail. Vous devez le saisir pour activer votre compte : tant que l’adresse n’est pas vérifiée, la connexion est refusée. Le code est valable 15 minutes ; après 5 tentatives incorrectes, il est invalidé et un nouveau code doit être demandé. Un nouveau code peut être renvoyé après 60 secondes (3 renvois maximum par heure). Si vous vous êtes trompé d’adresse, vous pouvez la corriger avant de demander un nouveau code.</p>
             <p>Votre essai gratuit de 30 jours démarre le jour où vous vérifiez votre adresse e-mail, pas le jour de l’inscription. Un compte dont l’adresse n’est jamais vérifiée est supprimé après 7 jours. Les comptes créés par le propriétaire d’une entreprise pour ses collaborateurs, et les entreprises de démonstration, ne sont pas concernés par cette vérification.</p>
+            <p>La démonstration publique (« Essayer la démo ») présente une entreprise fictive complète — clients, factures, fournisseurs, trésorerie, dépenses et rapports — avec des données figées en lecture seule : vous pouvez tout consulter, mais rien modifier. Pour saisir vos propres données, créez votre compte : l’essai gratuit de 30 jours démarre à la vérification de votre adresse e-mail.</p>
           </div>
         </section>
       </div>

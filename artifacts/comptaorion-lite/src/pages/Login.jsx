@@ -247,7 +247,7 @@ export function Login({ onLoginSuccess, initialMessage = '', initialMode = 'logi
                 <input data-testid="input-password" type="password" autoComplete="current-password" value={formData.password} onChange={(event) => setFormData({ ...formData, password: event.target.value })} required />
               </label>
               <button className="auth-submit" type="button" disabled={loading || demoLoading} onClick={handleDemo}>{demoLoading ? 'Ouverture de la démo…' : 'Essayer la démo'}<span aria-hidden="true">→</span></button>
-              <p className="auth-demo-note">Une entreprise fictive, prête en quelques secondes — sans compte, sans engagement.</p>
+              <p className="auth-demo-note">Une entreprise fictive complète, données figées en lecture seule — sans compte, sans engagement. Pour tester avec vos données : essai gratuit de 30 jours en créant un compte.</p>
               <button className="auth-demo" type="submit" disabled={loading || demoLoading}>{loading ? 'Connexion…' : 'Se connecter'}</button>
               <button className="auth-quiet-link" type="button" onClick={() => changeMode('forgot')}>Mot de passe oublié ?</button>
               <div className="auth-switch">Pas encore de compte ? <button type="button" onClick={() => changeMode('register')}>Créer un compte</button></div>
@@ -259,7 +259,7 @@ export function Login({ onLoginSuccess, initialMessage = '', initialMode = 'logi
               <div className="auth-heading">
                 <span className="auth-kicker">Commencez simplement</span>
                 <h2>Créer un compte</h2>
-                <p>Quelques informations pour ouvrir votre espace Lite.</p>
+                <p>Quelques informations pour ouvrir votre espace Lite et démarrer votre essai gratuit de 30 jours (à partir de la vérification de votre adresse e-mail).</p>
               </div>
               <Messages error={error} success={success} />
               <div className="auth-fields-grid">

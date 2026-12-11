@@ -18,18 +18,16 @@
 // jamais. Le plafond anti-abus (5 créations / IP / jour) s'applique
 // aux deux chemins ; le reset reste exempté (le visiteur possède
 // déjà une démo).
-// POST /api/auth/demo/reset — authentifié, démo fixe uniquement :
-// remet la démo fixe exactement comme au départ (wipe + reseed sur
-// place, même entreprise, même utilisateur) et délivre une nouvelle
-// session. Le reset est exempté du compteur anti-abus.
+// POST /api/auth/demo/reset — REFUSÉ depuis le 11 déc. 2026 (Cap :
+// démo figée en lecture seule). Un visiteur ne réinitialise plus la
+// démo partagée ; seule la réinitialisation nocturne (script
+// reset-fixed-demo.js, hors HTTP) remet les données figées en place.
 
 import express from 'express';
-import { eq } from 'drizzle-orm';
 import { db } from '../db.js';
-import { entreprises } from '../schema.js';
 import { authMiddleware } from '../auth.js';
 import { createDemoEnterprise } from '../services/demoSeed.js';
-import { serveFixedDemo, resetFixedDemoEnterprise, getFixedDemoEntrepriseId } from '../services/demoFixe.js';
+import { serveFixedDemo } from '../services/demoFixe.js';
 import { checkDemoRateLimit, recordDemoCreation } from '../services/trialLifecycle.js';
 
 const router = express.Router();
@@ -77,40 +75,10 @@ router.post('/demo', async (req, res) => {
 });
 
 router.post('/demo/reset', authMiddleware, async (req, res) => {
-  try {
-    const [entreprise] = await db.select()
-      .from(entreprises)
-      .where(eq(entreprises.id, req.user.entrepriseId))
-      .limit(1);
-    if (!entreprise) return res.status(404).json({ error: 'Entreprise introuvable.' });
-    if (!entreprise.isDemo) {
-      return res.status(403).json({ error: 'La réinitialisation ne concerne que les entreprises de démonstration.' });
-    }
-    // Seule la démo fixe peut être réinitialisée (les anciennes démos
-    // du pool, jetables, n'ont plus de reset : elles sont purgées à
-    // 7 jours comme toute démo).
-    const fixedId = await getFixedDemoEntrepriseId();
-    if (fixedId !== entreprise.id) {
-      return res.status(403).json({ error: 'Seule la démonstration fixe peut être réinitialisée.' });
-    }
-    // Remise comme au départ, sur place (même entreprise, même
-    // utilisateur), puis nouvelle session. La journalisation en
-    // suppressions_entreprises n'a pas lieu : un reset n'est pas une
-    // suppression du cycle de vie.
-    const reset = await resetFixedDemoEnterprise({
-      entrepriseId: entreprise.id,
-      now: new Date(),
-    });
-    return res.status(201).json(reset);
-  } catch (error) {
-    const status = error?.status || 500;
-    if (status >= 500) console.error('Erreur réinitialisation démo:', error?.message || error);
-    return res.status(status).json({
-      error: status >= 500
-        ? 'Impossible de réinitialiser la démonstration. Réessayez.'
-        : error.message,
-    });
-  }
+  return res.status(403).json({
+    code: 'DEMO_READ_ONLY',
+    error: 'La démonstration est figée en lecture seule : elle ne peut pas être réinitialisée par un visiteur. Elle est remise en place automatiquement chaque nuit.',
+  });
 });
 
 export default router;
