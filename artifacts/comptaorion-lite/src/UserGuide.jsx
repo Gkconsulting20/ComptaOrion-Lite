@@ -12,7 +12,7 @@ const features = [
   ['Modes de paiement', 'Espèces, virement, mobile money (TMoney / Flooz), carte bancaire et chèque — avec numéro et banque du chèque quand le paiement est fait par chèque.'],
   ['Employés', 'Annuaire des employés dans le module Dépenses. Un employé peut être lié à son compte utilisateur, si vous le souhaitez — aucune liaison automatique n’est imposée.'],
   ['Saisie par photo', 'Préparer une dépense à partir d’une facture ou d’un reçu (photo JPEG, PNG ou WebP).'],
-  ['Reçus et rapports', 'Rapport du jour, reçus, relevé du solde dû par client, état de résultat et bilan. Impression ou enregistrement en PDF.'],
+  ['Reçus et rapports', 'Rapport du jour, reçus, relevé du solde dû par client, état de résultat et bilan. Impression ou enregistrement en PDF. Exports CSV : clients, factures, dépenses et écritures comptables (journal, compte, débit, crédit), pour votre comptable ou un auditeur.'],
   ['Clôture d’exercice', 'Clôture et réouverture d’exercice, sans double-compte.'],
   ['Hors connexion', 'Ventes et dépenses mises en attente sur l’appareil sans réseau, puis synchronisées au retour de la connexion.'],
   ['Réglages', 'Informations de l’entreprise, comptes comptables configurables (ci-dessous), langue et devise d’affichage, utilisateurs, abonnement (l’essai gratuit s’y affiche avec ses dates et un montant de 0 ; le nom du forfait s’affiche pour les abonnements payants), sécurité (changement de mot de passe, sessions affichées sans adresse IP ni détail technique), installation sur l’écran d’accueil du téléphone.'],
@@ -61,7 +61,7 @@ export default function UserGuide() {
       </header>
 
       <section className="guide-hero">
-        <span className="guide-kicker">Guide client · version test</span>
+        <span className="guide-kicker">Guide client · mis à jour le 13 décembre 2026</span>
         <h1>Votre activité, simplement.</h1>
         <p>ComptaOrion Lite est conçu pour les prestataires de services — professions libérales, consultants, artisans de service, etc. — et non pour les activités d’achat-revente de marchandises. Il n’y a donc ni stock ni achats de marchandises dans Lite : ce n’est pas une limitation, c’est le positionnement du logiciel.</p>
         <div className="guide-callout">
@@ -134,7 +134,7 @@ export default function UserGuide() {
         </section>
       </div>
 
-      <footer className="guide-footer">ComptaOrion Lite · Guide destiné aux utilisateurs de la version test</footer>
+      <footer className="guide-footer">ComptaOrion Lite · Guide de démarrage et liste des fonctionnalités</footer>
     </main>
   );
 }
