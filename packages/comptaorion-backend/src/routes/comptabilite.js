@@ -4,7 +4,7 @@ import {
   plansComptables, comptes, comptesComptables, journaux, ecritures, lignesEcritures, 
   soldesComptes, auditLogs, entreprises 
 } from '../schema.js';
-import { eq, and, desc, gt, gte, lte, or, sum, sql } from 'drizzle-orm';
+import { eq, and, desc, gt, gte, lte, or, sum, sql, inArray } from 'drizzle-orm';
 import { findLatestActiveOpening } from '../services/bilanApresCloture.js';
 import { accountCode, accountResultType, loadAccountingSettings } from '../services/accountingSettings.js';
 
@@ -1214,20 +1214,32 @@ router.get('/export/ecritures', async (req, res) => {
       return res.status(400).json({ error: 'entrepriseId requis' });
     }
     
-    let query = eq(ecritures.entrepriseId, eId);
-    
-    const allEcritures = await db.query.ecritures.findMany({
-      where: query,
-      with: { lignes: true }
-    });
-    
+    // Jointure explicite : la relation « lignes » n'existe pas dans le
+    // schéma (db.query…with échouait en 500 « referencedTable ») et les
+    // champs lus (e.date, l.compteId) n'existaient pas non plus.
+    const conditions = [eq(ecritures.entrepriseId, eId), eq(lignesEcritures.entrepriseId, eId)];
+    if (dateDebut) conditions.push(gte(ecritures.dateEcriture, new Date(dateDebut)));
+    if (dateFin) conditions.push(lte(ecritures.dateEcriture, new Date(dateFin)));
+    const rows = await db.select({
+      dateEcriture: ecritures.dateEcriture,
+      journalCode: journaux.code,
+      numeroPiece: ecritures.numeroPiece,
+      libelle: ecritures.libelle,
+      compteNumero: comptesComptables.numero,
+      debit: lignesEcritures.debit,
+      credit: lignesEcritures.credit,
+    }).from(ecritures)
+      .innerJoin(lignesEcritures, eq(lignesEcritures.ecritureId, ecritures.id))
+      .innerJoin(comptesComptables, eq(lignesEcritures.compteComptableId, comptesComptables.id))
+      .leftJoin(journaux, eq(ecritures.journalId, journaux.id))
+      .where(and(...conditions))
+      .orderBy(ecritures.dateEcriture, ecritures.id);
+
     const csv = [
       'Date;Journal;Numero;Libelle;Compte;Debit;Credit',
-      ...allEcritures.flatMap(e => 
-        (e.lignes || []).map(l => 
-          `${e.date};${e.journalId};${e.numeroPiece};${e.libelle};${l.compteId};${l.debit};${l.credit}`
-        )
-      )
+      ...rows.map((r) =>
+        `${new Date(r.dateEcriture).toISOString().slice(0, 10)};${r.journalCode || ''};${r.numeroPiece || ''};${String(r.libelle || '').replace(/;/g, ',')};${r.compteNumero};${r.debit};${r.credit}`
+      ),
     ].join('\n');
     
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -1606,13 +1618,30 @@ router.get('/ecritures', async (req, res) => {
       .where(and(...conditions))
       .orderBy(desc(ecritures.dateEcriture));
 
-    const entriesWithTotals = await Promise.all(entries.map(async (entry) => {
-      const lignes = await db.query.lignesEcritures.findMany({
-        where: eq(lignesEcritures.ecritureId, entry.id)
-      });
-      const totalDebit = lignes.reduce((acc, l) => acc + parseFloat(l.debit || 0), 0);
-      const totalCredit = lignes.reduce((acc, l) => acc + parseFloat(l.credit || 0), 0);
-      return { ...entry, totalDebit, totalCredit };
+    // Une seule requête pour toutes les lignes (avant : une requête par
+    // écriture en Promise.all — 210 requêtes simultanées sur un pool de 3
+    // connexions en Worker, la route échouait en 500 sur la démo).
+    const lignes = entries.length
+      ? await db.select({
+          ecritureId: lignesEcritures.ecritureId,
+          debit: lignesEcritures.debit,
+          credit: lignesEcritures.credit,
+        }).from(lignesEcritures)
+          .where(and(
+            eq(lignesEcritures.entrepriseId, entrepriseId),
+            inArray(lignesEcritures.ecritureId, entries.map((e) => e.id)),
+          ))
+      : [];
+    const totaux = new Map();
+    for (const l of lignes) {
+      const t = totaux.get(l.ecritureId) || { totalDebit: 0, totalCredit: 0 };
+      t.totalDebit += parseFloat(l.debit || 0);
+      t.totalCredit += parseFloat(l.credit || 0);
+      totaux.set(l.ecritureId, t);
+    }
+    const entriesWithTotals = entries.map((entry) => ({
+      ...entry,
+      ...(totaux.get(entry.id) || { totalDebit: 0, totalCredit: 0 }),
     }));
 
     res.json(entriesWithTotals);

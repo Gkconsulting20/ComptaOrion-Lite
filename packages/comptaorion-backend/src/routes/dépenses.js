@@ -685,10 +685,16 @@ router.post('/remboursement', async (req, res) => {
 
 router.get('/export', async (req, res) => {
   try {
-    const { entrepriseId, format = 'json' } = req.query;
+    const { format = 'json' } = req.query;
+    // L'entreprise vient de la session (avant : lue dans la query, absente
+    // en usage normal → parseInt(undefined) = NaN → 500 systématique).
+    const entrepriseId = req.entrepriseId || parseInt(req.query.entrepriseId);
+    if (!entrepriseId || Number.isNaN(entrepriseId)) {
+      return res.status(400).json({ error: 'entrepriseId requis' });
+    }
 
     const dépensesList = await db.query.depenses.findMany({
-      where: eq(depenses.entrepriseId, parseInt(entrepriseId))
+      where: eq(depenses.entrepriseId, entrepriseId)
     });
 
     if (format === 'csv') {

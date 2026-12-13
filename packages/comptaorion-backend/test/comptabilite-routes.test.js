@@ -199,6 +199,8 @@ test('GET /comptabilite/* : journaux, journal général, écritures, résultat, 
     ],
     selectRows: [
       [{ id: 1, numeroEcriture: 'VT-2026-00001', dateEcriture: '2026-01-15', reference: 'F1', description: 'Vente', valide: true, journalId: 1, journalCode: 'VT', journalNom: 'Journal des Ventes', createdAt: '2026-01-15' }],
+      // Lignes de toutes les écritures en une requête (anti N+1, 12 déc. 2026).
+      [{ ecritureId: 1, debit: '118000', credit: '0' }, { ecritureId: 1, debit: '0', credit: '118000' }],
       [{ id: 1, compteComptableId: 3, compteNumero: '411', compteNom: 'Clients', debit: '118000', credit: '0', libelle: 'Vente', dateEcriture: '2026-01-15', reference: 'F1', journalCode: 'VT', journalNom: 'Journal des Ventes' }],
       [{ compteId: 3, debit: '118000', credit: '0', compteNumero: '411', compteNom: 'Clients', compteType: 'actif' }],
       [{ compteId: 1, debit: '0', credit: '1600000' }, { compteId: 2, debit: '150000', credit: '0' }],
