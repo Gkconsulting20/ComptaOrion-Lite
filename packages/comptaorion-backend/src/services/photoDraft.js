@@ -64,7 +64,7 @@ export function verifyDraft(token, entrepriseId, userId, key = process.env.JWT_S
     const draft = jwt.verify(token, key, { algorithms: ['HS256'], audience: 'lite-photo-confirm' });
     if (draft.purpose !== 'lite-photo-expense' || draft.entrepriseId !== entrepriseId || draft.userId !== userId || !/^[a-f0-9]{64}$/.test(draft.hash)) throw new Error();
     return draft.hash;
-  } catch { throw new AiError('Brouillon expiré ou non autorisé. Analysez à nouveau la photo.', 403); }
+  } catch { throw new AiError('Saisie photo expirée ou non autorisée. Analysez à nouveau la photo.', 403); }
 }
 export const photoOperationKey = (entrepriseId, hash) => `ai-photo:${entrepriseId}:${hash}`;
 

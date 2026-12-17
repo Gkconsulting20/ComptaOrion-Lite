@@ -538,7 +538,7 @@ export default function BankReconciliationPage({ t = (fr) => fr, settings = {}, 
           <div className="br-review-bottom">
             <span className={`br-status ${String(detail.reconciliation?.statut || '').toLowerCase()}`}>{statusLabel(detail.reconciliation?.statut, t)}</span>
             <div className="br-review-actions">
-            {!['valide', 'validee', 'validated', 'validé', 'validée'].includes(String(detail.reconciliation?.statut || '').toLowerCase()) && <button type="button" className="br-button" disabled={!online || detailBusy} onClick={discardDraft} data-testid="button-delete-reconciliation">{t('Supprimer le brouillon', 'Delete draft')}</button>}
+            {!['valide', 'validee', 'validated', 'validé', 'validée'].includes(String(detail.reconciliation?.statut || '').toLowerCase()) && <button type="button" className="br-button" disabled={!online || detailBusy} onClick={discardDraft} data-testid="button-delete-reconciliation">{t('Supprimer le rapprochement en revue', 'Delete in-review reconciliation')}</button>}
             <button type="button" className="br-button br-button-primary" disabled={!online || detailBusy || ['valide', 'validee', 'validated', 'validé', 'validée'].includes(String(detail.reconciliation?.statut || '').toLowerCase())}
               onClick={validateSaved} data-testid="button-validate-reconciliation">{detailBusy ? t('Mise à jour…', 'Updating…') : t('Valider la période', 'Validate period')}</button>
             </div>

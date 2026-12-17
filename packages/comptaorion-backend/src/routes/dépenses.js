@@ -372,7 +372,7 @@ export async function createExpense(req, res) {
   } catch (error) {
     const status = error.status || 500;
     res.status(status).json({ ...(status === 409 && error.details ? error.details : {}), error: status >= 500
-      ? 'Impossible d’enregistrer la dépense. Le brouillon est conservé; réessayez.'
+      ? 'Impossible d’enregistrer la dépense. La saisie est conservée à l’écran; réessayez.'
       : error.message });
   }
 }

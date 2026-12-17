@@ -22,7 +22,7 @@
 //   2 employés (notes de frais) ;
 // - 36 factures clients (3/mois) : prestations → factures → encaissements
 //   TOUS modes (espèces, virement, mobile_money, chèque ×2 dont 1 déposé,
-//   carte_bancaire) ; 1 avoir client ; 1 facture brouillon ;
+//   carte_bancaire) ; 1 avoir client ; 1 facture récente ;
 // - 44 factures fournisseurs (loyer, électricité, télécom × 12,
 //   fournitures × 4, honoraires × 4) → décaissements TOUS modes ;
 //   1 facture impayée au 31/12 ;
@@ -45,7 +45,7 @@
 //   résultat 2025 inchangé (+1 412 500).
 // - Opérations RÉCENTES (démo complète, Cap 11 déc. 2026 — montrer
 //   aussi les états non terminés, datées de `now` − 2/3 jours) :
-//   1 facture client brouillon (conseil 3 h, TTC 70 800, écriture
+//   1 facture client récente envoyée (conseil 3 h, TTC 70 800, écriture
 //   comme la route de création) et 1 note de frais EN ATTENTE
 //   d'approbation (20 000, aucune écriture avant approbation).
 //   Totaux en base : 39 factures de vente, 45 factures d'achat,
@@ -284,8 +284,8 @@ async function depositCheque(tx, ctx, paiement, { dateDepot, compteBancaireId })
   return updated;
 }
 
-// Facture fournisseur : création (brouillon) puis validation immédiate
-// (comme la route PUT /factures/:id/valider : statut + soldeDu), puis
+// Facture fournisseur : enregistrée et comptabilisée immédiatement
+// (statut validée + soldeDu), puis
 // écriture d'achat (D charge / D 445 / C 401) — la route de validation
 // ne la crée pas, le seed la crée pour que la comptabilité soit juste.
 async function createSupplierInvoice(tx, ctx, { fournisseur, numero, date, echeance, lines, compteAchatsNumero, notes }) {
@@ -295,7 +295,7 @@ async function createSupplierInvoice(tx, ctx, { fournisseur, numero, date, echea
     numeroFacture: numero, dateFacture: date, dateEcheance: echeance || null,
     totalHT: totalHT.toFixed(2), totalTVA: totalTVA.toFixed(2), totalTTC: totalTTC.toFixed(2),
     montantPaye: '0', soldeRestant: totalTTC.toFixed(2),
-    statut: 'brouillon', notes: notes || null, userId: ctx.userId,
+    statut: 'validee', notes: notes || null, userId: ctx.userId,
   }).returning();
   await tx.insert(factureAchatItems).values(lines.map((l) => ({
     entrepriseId: ctx.entrepriseId, factureId: facture.id,
@@ -303,7 +303,6 @@ async function createSupplierInvoice(tx, ctx, { fournisseur, numero, date, echea
     prixUnitaire: Number(l.prixUnitaire).toFixed(2), remise: '0',
     totalLigne: round2(l.quantite * l.prixUnitaire).toFixed(2),
   })));
-  await tx.update(facturesAchat).set({ statut: 'validee', updatedAt: new Date() }).where(eq(facturesAchat.id, facture.id));
   await tx.update(fournisseurs).set({
     soldeDu: sql`${fournisseurs.soldeDu} + ${totalTTC.toFixed(2)}`,
   }).where(eq(fournisseurs.id, fournisseur.id));
@@ -541,7 +540,7 @@ export async function seedDemoEnterprise(entrepriseId, userId, tx, { token, refr
     // Opérations du jour (datées de `now`, régénérées à chaque reset).
     jour: { date: null, factures: 0, ventesTTC: 0, encaissements: 0, depenses: 0, depensesMontant: 0, facturesAchat: 0, achatsTTC: 0, decaissementsFournisseurs: 0 },
     // Opérations récentes (états non terminés, Cap 11 déc. 2026).
-    recents: { factureBrouillonTTC: 0, noteFraisEnAttente: 0 },
+    recents: { factureRecenteTTC: 0, noteFraisEnAttente: 0 },
   };
 
   // Comptes du seed préchargés en UNE requête (perf démo, 28 nov. 2026).
@@ -686,7 +685,7 @@ export async function seedDemoEnterprise(entrepriseId, userId, tx, { token, refr
   const categories = {};
   for (const row of categoriesLignes) categories[row.nom] = row;
 
-  // 2 devis : 1 brouillon (janv.), 1 accepté → facturé (fév., facture A).
+  // 2 devis : 1 en préparation (janv.), 1 accepté → facturé (fév., facture A).
   async function createDevis(numero, client, date, statut, lines, notes) {
     const { totalHT, totalTVA, totalTTC } = totalsHT(lines);
     const [row] = await tx.insert(devis).values({
@@ -1105,18 +1104,18 @@ export async function seedDemoEnterprise(entrepriseId, userId, tx, { token, refr
 
   // --- Opérations RÉCENTES : états non terminés (Cap, 11 déc. 2026).
   // La démo complète montre aussi ce qui est en cours : une facture
-  // brouillon (il y a 2 jours) et une note de frais en attente
+  // envoyée récente (il y a 2 jours) et une note de frais en attente
   // d'approbation (il y a 3 jours). Datées relativement à `now`
   // pour rester « récentes » après chaque reset nocturne.
   const ilYaJours = (n) => isoDate(new Date(now.getTime() - n * 24 * 60 * 60 * 1000));
-  const factureBrouillon = await createInvoice(tx, ctx, {
+  const factureRecente = await createInvoice(tx, ctx, {
     numero: ids.invoiceNumber(anneeJour, 3),
     client: C2, date: ilYaJours(2), echeance: echeanceJour(C2.delaiPaiement),
-    statut: 'brouillon',
+    statut: 'envoyee',
     lines: [{ produitId: P4.id, description: P4.nom, quantite: 3, prixUnitaire: 20000 }],
-    notes: 'Facture brouillon — démonstration (régénérée à chaque reset).',
+    notes: 'Facture récente — démonstration (régénérée à chaque reset).',
   });
-  summary.recents.factureBrouillonTTC = factureBrouillon.totalTTC;
+  summary.recents.factureRecenteTTC = factureRecente.totalTTC;
   const [noteEnAttente] = await tx.insert(depenses).values({
     entrepriseId, employeId: kofiUser.id, categorieId: categories.Mission.id,
     montant: '20000.00', dateDepense: ilYaJours(3),

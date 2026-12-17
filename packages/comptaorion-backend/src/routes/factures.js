@@ -463,7 +463,7 @@ router.post('/', async (req, res) => {
           entrepriseId: req.entrepriseId,
           numeroFacture,
           clientId: parseInt(clientId),
-          statut: 'brouillon',
+          statut: 'envoyee',
           dateFacture: dateFacture || new Date().toISOString().split('T')[0],
           dateEcheance: dateEcheance || null,
           totalHT: totalHT.toFixed(2),
@@ -500,8 +500,7 @@ router.post('/', async (req, res) => {
       // Débit : compte clients configuré (défaut 411) — Crédit :
       // compte de ventes configuré (défaut 701) + TVA collectée
       // configurée (défaut 443).
-      try {
-        const clientData = await tx.select().from(clients).where(and(eq(clients.id, parseInt(clientId)), eq(clients.entrepriseId, req.entrepriseId))).limit(1);
+      const clientData = await tx.select().from(clients).where(and(eq(clients.id, parseInt(clientId)), eq(clients.entrepriseId, req.entrepriseId))).limit(1);
         const clientInfo = clientData[0] || {};
         
         await createEcritureFactureVente({
@@ -513,18 +512,16 @@ router.post('/', async (req, res) => {
           totalHT,
           totalTVA,
           totalTTC,
+          valide: true,
           executor: tx,
         });
-      } catch (comptaError) {
-        console.warn('Avertissement: Écriture comptable facture vente non générée:', comptaError.message);
-      }
 
       return created;
     });
 
     res.status(201).json({
       success: true,
-      message: 'Facture créée avec succès',
+      message: 'Facture enregistrée et comptabilisée',
       data: newFacture,
     });
   } catch (error) {

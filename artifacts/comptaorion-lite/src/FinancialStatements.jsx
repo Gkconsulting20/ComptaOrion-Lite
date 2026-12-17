@@ -206,7 +206,7 @@ export default function FinancialStatements({ settings, t }) {
     {!loading && report && <>
       {(report.qualite.ecrituresNonValidees > 0 || report.qualite.ecrituresNonEquilibrees > 0) &&
         <div className="financial-alert" role="status" data-testid="financial-report-warning">
-          {report.qualite.ecrituresNonValidees > 0 && <span>{t(`${report.qualite.ecrituresNonValidees} écriture(s) sont en brouillon et non validées. Ces états sont provisoires.`, `${report.qualite.ecrituresNonValidees} journal entry/entries are drafts and not validated. These statements are provisional.`)}</span>}
+          {report.qualite.ecrituresNonValidees > 0 && <span>{t(`${report.qualite.ecrituresNonValidees} écriture(s) sont à valider. Ces états sont provisoires.`, `${report.qualite.ecrituresNonValidees} journal entry/entries are awaiting validation. These statements are provisional.`)}</span>}
           {report.qualite.ecrituresNonEquilibrees > 0 && <span>{t(`${report.qualite.ecrituresNonEquilibrees} écriture(s) ne sont pas équilibrées. Vérifiez les journaux.`, `${report.qualite.ecrituresNonEquilibrees} journal entry/entries are unbalanced. Review the ledgers.`)}</span>}
         </div>}
       {tab === 'resultat' && income && <div className="financial-summary-grid">

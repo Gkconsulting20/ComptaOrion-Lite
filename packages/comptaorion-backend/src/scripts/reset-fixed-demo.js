@@ -37,7 +37,7 @@ const ATTENDU = {
   jourFactures: 2, jourVentesTTC: 135700, jourEncaissements: 135700,
   jourDepenses: 1, jourDepensesMontant: 15000,
   jourFacturesAchat: 1, jourAchatsTTC: 88500, jourDecaissementsFournisseurs: 30000,
-  factureBrouillonTTC: 70800, noteFraisEnAttente: 20000,
+  factureRecenteTTC: 70800, noteFraisEnAttente: 20000,
   facturesBase: 39, facturesAchatBase: 45, ecrituresBase: 210, clientsBase: 4,
 };
 
@@ -73,7 +73,7 @@ check('montant dépenses du jour', ATTENDU.jourDepensesMontant, s.jour.depensesM
 check('factures achat du jour', ATTENDU.jourFacturesAchat, s.jour.facturesAchat);
 check('achats TTC du jour', ATTENDU.jourAchatsTTC, s.jour.achatsTTC);
 check('décaissements fournisseurs du jour', ATTENDU.jourDecaissementsFournisseurs, s.jour.decaissementsFournisseurs);
-check('facture brouillon TTC (récente)', ATTENDU.factureBrouillonTTC, s.recents?.factureBrouillonTTC);
+check('facture récente TTC', ATTENDU.factureRecenteTTC, s.recents?.factureRecenteTTC);
 check('note de frais en attente (récente)', ATTENDU.noteFraisEnAttente, s.recents?.noteFraisEnAttente);
 
 // Vérification indépendante en base (le résumé vient du seed lui-même).

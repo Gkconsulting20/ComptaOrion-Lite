@@ -1650,7 +1650,7 @@ router.get('/ecritures', async (req, res) => {
   }
 });
 
-// Valider une écriture (passer de brouillon à validée)
+// Valider une écriture (passer de à-valider à validée)
 router.post('/ecritures/:id/valider', async (req, res) => {
   try {
     const entrepriseId = req.entrepriseId || parseInt(req.body.entrepriseId);

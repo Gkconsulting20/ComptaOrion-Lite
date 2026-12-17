@@ -49,7 +49,7 @@ export async function groqRequest(path, body, { fetcher = fetch, key = process.e
       signal: AbortSignal.timeout(45000),
     });
   } catch {
-    throw new AiError('Groq est momentanément inaccessible. Réessayez sans modifier le brouillon.', 504);
+    throw new AiError('Groq est momentanément inaccessible. Réessayez sans modifier la saisie.', 504);
   }
   // Never return provider bodies, which can echo document contents.
   if (!response.ok) {

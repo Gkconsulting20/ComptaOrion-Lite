@@ -226,55 +226,73 @@ router.post('/factures', async (req, res) => {
     const totalTVA = calculerTva(totalHT, tauxTva);
     const totalTTC = totalHT + totalTVA;
 
-    // Créer la facture
-    const [newFacture] = await db
-      .insert(facturesAchat)
-      .values({
+    // Règle QuickBooks (Cap, 17 déc. 2026) : une facture fournisseur
+    // enregistrée est comptabilisée immédiatement et partout de façon
+    // cohérente (statut validée, solde fournisseur, écriture d'achat),
+    // dans une seule transaction — si la comptabilisation échoue, rien
+    // n'est conservé. Une saisie abandonnée n'existe pas en base.
+    const { newFacture, insertedItems } = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(facturesAchat)
+        .values({
+          entrepriseId: req.entrepriseId,
+          numeroFacture,
+          numeroFactureFournisseur: numeroFactureFournisseur || null,
+          fournisseurId: parseInt(fournisseurId),
+          commandeId: commandeId ? parseInt(commandeId) : null,
+          statut: 'validee',
+          dateFacture: dateFacture || new Date().toISOString().split('T')[0],
+          dateEcheance: dateEcheance || null,
+          totalHT: totalHT.toFixed(2),
+          totalTVA: totalTVA.toFixed(2),
+          totalTTC: totalTTC.toFixed(2),
+          montantPaye: '0',
+          soldeRestant: totalTTC.toFixed(2),
+          notes: notes || null,
+          userId: req.user.id,
+        })
+        .returning();
+
+      const itemsToInsert = items.map(item => {
+        const quantite = parseFloat(item.quantite);
+        const prixUnitaire = parseFloat(item.prixUnitaire);
+        const remise = parseFloat(item.remise || 0);
+        const totalLigne = quantite * prixUnitaire * (1 - remise / 100);
+        return {
+          entrepriseId: req.entrepriseId,
+          factureId: created.id,
+          produitId: item.produitId ? parseInt(item.produitId) : null,
+          description: item.description,
+          quantite: quantite.toString(),
+          prixUnitaire: prixUnitaire.toFixed(2),
+          remise: remise.toFixed(2),
+          totalLigne: totalLigne.toFixed(2),
+        };
+      });
+      const inserted = await tx.insert(factureAchatItems).values(itemsToInsert).returning();
+
+      await tx.update(fournisseurs)
+        .set({ soldeDu: sql`${fournisseurs.soldeDu} + ${totalTTC.toFixed(2)}`, updatedAt: new Date() })
+        .where(eq(fournisseurs.id, parseInt(fournisseurId)));
+
+      await createEcritureFactureAchat({
         entrepriseId: req.entrepriseId,
         numeroFacture,
-        numeroFactureFournisseur: numeroFactureFournisseur || null,
-        fournisseurId: parseInt(fournisseurId),
-        commandeId: commandeId ? parseInt(commandeId) : null,
-        statut: 'brouillon',
-        dateFacture: dateFacture || new Date().toISOString().split('T')[0],
-        dateEcheance: dateEcheance || null,
-        totalHT: totalHT.toFixed(2),
-        totalTVA: totalTVA.toFixed(2),
-        totalTTC: totalTTC.toFixed(2),
-        montantPaye: '0',
-        soldeRestant: totalTTC.toFixed(2),
-        notes: notes || null,
-        userId: req.user.id,
-      })
-      .returning();
+        dateFacture: created.dateFacture,
+        fournisseurNom: fournisseur.raisonSociale || fournisseur.nom || 'Fournisseur',
+        fournisseurCompteId: fournisseur.compteComptableId || null,
+        totalHT, totalTVA, totalTTC,
+        montantPending: 0, ecartPrix: 0,
+        typeAchats: 'services',
+        executor: tx,
+      });
 
-    // Créer les lignes de facture
-    const itemsToInsert = items.map(item => {
-      const quantite = parseFloat(item.quantite);
-      const prixUnitaire = parseFloat(item.prixUnitaire);
-      const remise = parseFloat(item.remise || 0);
-      const totalLigne = quantite * prixUnitaire * (1 - remise / 100);
-
-      return {
-        entrepriseId: req.entrepriseId,
-        factureId: newFacture.id,
-        produitId: item.produitId ? parseInt(item.produitId) : null,
-        description: item.description,
-        quantite: quantite.toString(),
-        prixUnitaire: prixUnitaire.toFixed(2),
-        remise: remise.toFixed(2),
-        totalLigne: totalLigne.toFixed(2),
-      };
+      return { newFacture: created, insertedItems: inserted };
     });
-
-    const insertedItems = await db
-      .insert(factureAchatItems)
-      .values(itemsToInsert)
-      .returning();
 
     return res.status(201).json({
       success: true,
-      message: 'Facture créée avec succès',
+      message: 'Facture enregistrée et comptabilisée',
       data: {
         ...newFacture,
         items: insertedItems
@@ -316,7 +334,7 @@ router.put('/factures/:id/valider', async (req, res) => {
     if (facture.statut !== 'brouillon') {
       return res.status(400).json({
         success: false,
-        message: 'Seules les factures en brouillon peuvent être validées'
+        message: 'Cette facture est déjà enregistrée'
       });
     }
 
@@ -398,7 +416,7 @@ router.put('/factures/:id/valider', async (req, res) => {
 
     return res.json({
       success: true,
-      message: 'Facture validée avec succès',
+      message: 'Facture comptabilisée avec succès',
       data: updated
     });
   } catch (error) {
@@ -829,10 +847,11 @@ router.post('/factures-avec-rapprochement', async (req, res) => {
     // Créer la facture
     const factureResult = await db.execute(sql`
       INSERT INTO factures_achat (entreprise_id, numero_facture, numero_facture_fournisseur, fournisseur_id, statut, date_facture, date_echeance, total_ht, total_tva, total_ttc, montant_paye, solde_restant, notes, user_id)
-      VALUES (${req.entrepriseId}, ${numeroFacture}, ${numeroFactureFournisseur || null}, ${parseInt(fournisseurId)}, 'brouillon', ${dateFacture || new Date().toISOString().split('T')[0]}, ${dateEcheance || null}, ${totalHT.toFixed(2)}, ${totalTVA.toFixed(2)}, ${totalTTC.toFixed(2)}, '0', ${totalTTC.toFixed(2)}, ${notes || null}, ${req.user?.id || null})
+      VALUES (${req.entrepriseId}, ${numeroFacture}, ${numeroFactureFournisseur || null}, ${parseInt(fournisseurId)}, 'validee', ${dateFacture || new Date().toISOString().split('T')[0]}, ${dateEcheance || null}, ${totalHT.toFixed(2)}, ${totalTVA.toFixed(2)}, ${totalTTC.toFixed(2)}, '0', ${totalTTC.toFixed(2)}, ${notes || null}, ${req.user?.id || null})
       RETURNING *
     `);
     const newFacture = factureResult.rows[0];
+    await db.execute(sql`UPDATE fournisseurs SET solde_du = solde_du + ${totalTTC.toFixed(2)}, updated_at = NOW() WHERE id = ${parseInt(fournisseurId)}`);
 
     // Créer les lignes de facture
     for (const ligne of lignesProcessed) {

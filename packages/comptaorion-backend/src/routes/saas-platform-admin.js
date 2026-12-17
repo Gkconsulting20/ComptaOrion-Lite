@@ -294,7 +294,7 @@ router.post('/plans/proposals', async (_req, res) => {
     const plans = await db.select().from(plansAbonnement).orderBy(plansAbonnement.prix);
     res.json({ created, updated, plans });
   } catch (error) {
-    res.status(500).json({ error: 'Impossible de préparer les brouillons de forfaits.' });
+    res.status(500).json({ error: 'Impossible de préparer les forfaits en préparation.' });
   }
 });
 

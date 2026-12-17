@@ -547,7 +547,7 @@ async function generateReceptionNumber(entrepriseId) {
   return `BR-${new Date().getFullYear()}-${String(nextNum).padStart(5, '0')}`;
 }
 
-// Créer un bon de réception (brouillon)
+// Créer un bon de réception (en préparation)
 router.post('/receptions', async (req, res) => {
   try {
     const { fournisseurId, dateReception, entrepotId, notes, lignes } = req.body;
@@ -799,7 +799,7 @@ router.post('/receptions/:id/valider', async (req, res) => {
   }
 });
 
-// Supprimer un bon de réception (uniquement brouillon)
+// Supprimer un bon de réception (uniquement en préparation)
 router.delete('/receptions/:id', async (req, res) => {
   try {
     const bonId = parseInt(req.params.id);
@@ -813,7 +813,7 @@ router.delete('/receptions/:id', async (req, res) => {
     }
     
     if (bonResult.rows[0].statut !== 'brouillon') {
-      return res.status(400).json({ error: 'Seuls les bons en brouillon peuvent être supprimés' });
+      return res.status(400).json({ error: 'Seuls les bons en préparation peuvent être supprimés' });
     }
 
     // Supprimer les lignes puis le bon

@@ -240,7 +240,7 @@ export default function CommercialSpace({ onBack = () => {} }) {
   };
 
   const createPlan = async (body) => {
-    const success = await performMutation(() => api.post('/saas-admin/plans', body), 'Le brouillon de forfait a été créé.');
+    const success = await performMutation(() => api.post('/saas-admin/plans', body), 'Le forfait en préparation a été créé.');
     if (success) setCreatePlanOpen(false);
   };
 
@@ -262,7 +262,7 @@ export default function CommercialSpace({ onBack = () => {} }) {
   const heading = {
     overview: ['Pilotage plateforme', 'Votre activité, en un regard.', 'Le poste de contrôle privé de ComptaOrion Lite. Suivez les comptes, les forfaits et les revenus sans perdre le fil.'],
     clients: ['Portefeuille', 'Clients SaaS', 'Suivez l’état des comptes, les coordonnées et les dernières informations de chaque entreprise.'],
-    plans: ['Offre commerciale', 'Forfaits', 'Préparez et ajustez vos forfaits. Les brouillons restent inactifs tant qu’ils ne sont pas validés.'],
+    plans: ['Offre commerciale', 'Forfaits', 'Préparez et ajustez vos forfaits. Les forfaits en préparation restent inactifs tant qu’ils ne sont pas validés.'],
     subscriptions: ['Revenus récurrents', 'Abonnements', 'Consultez les engagements, échéances et montants mensuels actuellement enregistrés.'],
     sales: ['Activité commerciale', 'Ventes', 'Suivez les ventes SaaS, leurs commissions, leur source et leur état de confirmation.'],
     reps: ['Équipe terrain', 'Commerciaux', 'Gardez une vue claire sur les régions, objectifs et taux de commission.'],
@@ -270,7 +270,7 @@ export default function CommercialSpace({ onBack = () => {} }) {
   }[page];
 
   const actionForPage = page === 'plans'
-    ? <div className="cs-head-actions"><button className="cs-button cs-button-outline" data-testid="button-create-proposals" disabled={proposalsBusy || busy} onClick={createProposals}>{proposalsBusy ? 'Préparation…' : 'Préparer les 3 brouillons'}</button><button className="cs-button cs-button-primary" data-testid="button-new-plan" onClick={() => setCreatePlanOpen(true)}>+ Nouveau brouillon</button></div>
+    ? <div className="cs-head-actions"><button className="cs-button cs-button-outline" data-testid="button-create-proposals" disabled={proposalsBusy || busy} onClick={createProposals}>{proposalsBusy ? 'Préparation…' : 'Préparer les 3 forfaits'}</button><button className="cs-button cs-button-primary" data-testid="button-new-plan" onClick={() => setCreatePlanOpen(true)}>+ Nouveau forfait</button></div>
     : page === 'reps' ? <button className="cs-button cs-button-primary" data-testid="button-new-rep" onClick={() => setCreateRepOpen(true)}>+ Ajouter un commercial</button> : null;
 
   return <div className="commercial" data-testid="commercial-space">
@@ -305,7 +305,7 @@ export default function CommercialSpace({ onBack = () => {} }) {
               </div>
               {filtered.length === 0 ? <EmptyState title={search ? 'Aucun résultat trouvé.' : emptyTitle(page)} detail={search ? 'Essayez un autre terme de recherche.' : emptyDetail(page)} /> :
                  <section className="cs-panel"><TableForPage page={page} rows={filtered} onEditClient={setClientToEdit} onEditPlan={setPlanToEdit} onActivatePlan={activatePlan} onEditRep={setRepToEdit} onCopyReferral={copyReferralLink} /></section>}
-              {page === 'plans' && <p className="cs-inline-note" style={{ marginTop: 12 }}>Les deux forfaits proposés sont préparés automatiquement comme brouillons. Les tarifs affichés restent à valider et le paiement XOF n’est pas activé. Les limites d’utilisateurs et de stockage du forfait actif d’une entreprise sont vérifiées par le logiciel aux points d’ajout (imports, logo, ajout d’utilisateur) ; l’essai, la démo et le propriétaire de la plateforme ne sont pas limités.</p>}
+              {page === 'plans' && <p className="cs-inline-note" style={{ marginTop: 12 }}>Les deux forfaits proposés sont préparés automatiquement en préparation. Les tarifs affichés restent à valider et le paiement XOF n’est pas activé. Les limites d’utilisateurs et de stockage du forfait actif d’une entreprise sont vérifiées par le logiciel aux points d’ajout (imports, logo, ajout d’utilisateur) ; l’essai, la démo et le propriétaire de la plateforme ne sont pas limités.</p>}
             </section>}
           </>}
         </div>
@@ -332,7 +332,7 @@ function emptyTitle(page) {
 function emptyDetail(page) {
   return {
     clients: 'Les clients SaaS apparaîtront ici dès leur première inscription.',
-    plans: 'Vous pouvez préparer les brouillons proposés ou créer un brouillon personnalisé.',
+    plans: 'Vous pouvez préparer les forfaits proposés ou créer un forfait personnalisé en préparation.',
     subscriptions: 'Les abonnements apparaîtront ici lorsque des engagements seront enregistrés.',
     sales: 'Les ventes confirmées et en attente apparaîtront ici.',
     reps: 'Ajoutez un compte personnel pour permettre à un commercial de consulter son portefeuille et ses commissions.',
@@ -495,7 +495,7 @@ function PlanEditor({ plan, busy, create = false, onClose, onSave }) {
     };
     onSave(body);
   };
-  return <Modal title={create ? 'Nouveau brouillon de forfait' : 'Modifier le forfait'} description={create ? 'Ce forfait sera créé inactif et ne sera pas proposé au paiement.' : `Édition de ${plan?.nom || 'ce forfait'} · l’état actif reste inchangé.`} onClose={onClose} testId={create ? 'dialog-create-plan' : 'dialog-edit-plan'}>
+  return <Modal title={create ? 'Nouveau forfait en préparation' : 'Modifier le forfait'} description={create ? 'Ce forfait sera créé inactif et ne sera pas proposé au paiement.' : `Édition de ${plan?.nom || 'ce forfait'} · l’état actif reste inchangé.`} onClose={onClose} testId={create ? 'dialog-create-plan' : 'dialog-edit-plan'}>
     <form className="cs-form" onSubmit={submit}>
       <label className="cs-field">Nom du forfait<input data-testid="input-plan-name" required maxLength={255} value={form.nom} onChange={change('nom')} /></label>
       <div className="cs-form-grid">
@@ -505,7 +505,7 @@ function PlanEditor({ plan, busy, create = false, onClose, onSave }) {
       <label className="cs-field">Période<select data-testid="select-plan-period" value={form.periode} onChange={change('periode')}><option value="mensuel">Mensuelle</option><option value="annuel">Annuelle</option></select></label>
       <label className="cs-field">Fonctionnalités<textarea data-testid="input-plan-description" maxLength={2000} value={form.descriptionFeatures} onChange={change('descriptionFeatures')} placeholder="Décrivez les fonctionnalités incluses…" /></label>
       <p className="cs-inline-note">{create ? 'Les champs facultatifs laissés vides sont enregistrés comme texte vide.' : 'Les valeurs sont préremplies. La description laissée vide sera enregistrée comme texte vide; les autres champs conservent leur valeur.'}</p>
-      <div className="cs-form-actions"><button type="button" className="cs-button cs-button-outline" data-testid="button-cancel-plan" onClick={onClose}>Annuler</button><button className="cs-button cs-button-primary" data-testid="button-save-plan" disabled={busy}>{create ? 'Créer le brouillon' : 'Enregistrer les changements'}</button></div>
+      <div className="cs-form-actions"><button type="button" className="cs-button cs-button-outline" data-testid="button-cancel-plan" onClick={onClose}>Annuler</button><button className="cs-button cs-button-primary" data-testid="button-save-plan" disabled={busy}>{create ? 'Créer le forfait' : 'Enregistrer les changements'}</button></div>
     </form>
   </Modal>;
 }

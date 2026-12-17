@@ -43,7 +43,7 @@ export default function AiAssistant({ t, settings, notify, reload, setPage }) {
   const hasMatches = Boolean(result?.matches?.length);
   const keepExisting = () => {
     setResult(null); setDraft(null); setConfirmed(false); setDuplicateChoice(''); setError(''); clearPhoto();
-    notify(t('Brouillon abandonné. Les dépenses existantes restent inchangées.', 'Draft discarded. Existing expenses are unchanged.'));
+    notify(t('Saisie abandonnée. Les dépenses existantes restent inchangées.', 'Entry discarded. Existing expenses are unchanged.'));
     setPage('expenses');
   };
   const valid = draft && draft.description.trim() && Number.isFinite(Number(draft.montant)) && Number(draft.montant) > 0 && draft.devise.trim() && /^\d{4}-\d{2}-\d{2}$/.test(draft.dateDepense);
@@ -59,7 +59,7 @@ export default function AiAssistant({ t, settings, notify, reload, setPage }) {
         setResult(r => ({ ...r, matches: e.data.matches, reviewToken: e.data.reviewToken }));
         setDuplicateChoice(''); setConfirmed(false);
       }
-      setError(e?.message || t('Enregistrement impossible. Le brouillon est conservé.', 'Could not save. Your draft is kept.'));
+      setError(e?.message || t('Enregistrement impossible. La saisie est conservée à l’écran.', 'Could not save. Your entry is kept on screen.'));
     }
     finally { setSaving(false); }
   };
@@ -88,7 +88,7 @@ export default function AiAssistant({ t, settings, notify, reload, setPage }) {
     {error && <div className="auth-message auth-error" role="alert">{error}</div>}
     {done && <div className="auth-message auth-success" role="status">{t('La dépense a été enregistrée et vos données sont à jour.', 'The expense was saved and your data is up to date.')} <button className="text-button" onClick={() => setPage('expenses')}>{t('Voir les dépenses', 'View expenses')}</button></div>}
     {draft && <section className="ai-card">
-      <h2 className="subheading">{t('Brouillon de dépense', 'Expense draft')}</h2>
+      <h2 className="subheading">{t('Dépense à confirmer', 'Expense to confirm')}</h2>
       {result.duplicate && <div className="auth-message auth-error" role="alert">{t('Cette dépense semble déjà enregistrée. La confirmation est bloquée pour éviter un doublon.', 'This expense seems already saved. Confirmation is blocked to avoid a duplicate.')}</div>}
       {result.warnings?.map((w, i) => <div className="auth-message ai-warning" key={i}>{w}</div>)}
       {hasMatches && <div className="auth-message ai-warning" role="alert">
@@ -99,7 +99,7 @@ export default function AiAssistant({ t, settings, notify, reload, setPage }) {
           {match.dateDepense} · {match.montant} {settings?.currency || draft.devise}
           <br />{t('Champs communs : ', 'Matching fields: ')}{match.reasons.map(reason => ({ reference: t('référence', 'reference'), date: t('date', 'date'), montant: t('montant', 'amount'), fournisseur: t('fournisseur', 'supplier') })[reason] || reason).join(', ')}
         </li>)}</ul>
-        <button type="button" className="outline" disabled={saving} onClick={keepExisting}>{t('Déjà saisi : abandonner ce brouillon', 'Already recorded: discard this draft')}</button>
+        <button type="button" className="outline" disabled={saving} onClick={keepExisting}>{t('Déjà saisi : abandonner cette saisie', 'Already recorded: discard this draft')}</button>
         <label className="ai-check"><input type="checkbox" checked={duplicateChoice === 'create-new'} disabled={saving} onChange={e => { setDuplicateChoice(e.target.checked ? 'create-new' : ''); setConfirmed(false); }} /><span>{t('Il s’agit d’un achat distinct. Je souhaite créer une nouvelle dépense malgré ces correspondances.', 'This is a separate purchase. I want to create a new expense despite these matches.')}</span></label>
       </div>}
       <form className="lite-form" onSubmit={e => { e.preventDefault(); confirm(); }}><fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 16, minWidth: 0 }}>

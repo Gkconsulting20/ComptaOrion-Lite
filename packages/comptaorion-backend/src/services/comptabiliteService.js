@@ -448,7 +448,7 @@ export async function createEcritureFactureAchat(params) {
     libelle: `Facture ${numeroFacture} - ${fournisseurNom}`,
     numeroPiece: numeroFacture,
     lignes: ecrituresLignes,
-    valide: false,
+    valide: true,
     executor,
     cache,
   });

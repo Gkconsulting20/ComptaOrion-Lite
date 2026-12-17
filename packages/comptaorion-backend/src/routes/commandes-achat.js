@@ -334,7 +334,7 @@ router.put('/:id/confirmer', async (req, res) => {
     if (commande.statut !== 'brouillon') {
       return res.status(400).json({
         success: false,
-        message: 'Seules les commandes en brouillon peuvent être confirmées'
+        message: 'Seules les commandes en préparation peuvent être confirmées'
       });
     }
 
