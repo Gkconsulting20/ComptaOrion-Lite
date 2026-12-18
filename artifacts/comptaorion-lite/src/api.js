@@ -135,6 +135,20 @@ class ApiClient {
     });
   }
 
+  async download(endpoint, filename) {
+    const response = await fetch(`${this.baseURL}${endpoint}`, { headers: this.getHeaders() });
+    if (!response.ok) {
+      let message = 'Export impossible';
+      try { const data = await response.json(); message = data.error || data.message || message; } catch {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   async delete(endpoint, data = {}) {
     return this.request(endpoint, {
       method: 'DELETE',
