@@ -11,7 +11,7 @@ function unwrap(value) {
 
 function money(value) {
   const number = Number(value);
-  return Number.isFinite(number) ? `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(number)} XOF` : '—';
+  return Number.isFinite(number) ? `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(number)} FCFA` : '—';
 }
 
 function date(value) {
@@ -174,14 +174,39 @@ export default function CommercialPortal() {
   const reportQuery = () => {
     const rows = reportSales;
     const csv = [
-      ['Date', 'Client', 'Vente (XOF)', 'Commission (XOF)', 'État'],
-      ...rows.map((row) => [row.dateVente || '', row.clientNom || '', row.montantVente ?? '', row.commission ?? '', row.statut || '']),
+      ['Date', 'Client', 'Vente (FCFA)', 'Commission (FCFA)', 'État de la commission', 'État de la vente'],
+      ...rows.map((row) => [row.dateVente || '', row.clientNom || '', row.montantVente ?? '', row.commission ?? '', row.etatCommission || '', row.statut || '']),
     ].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(';')).join('\n');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' }));
     link.download = `rapport-commercial-${from}-${to}.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  const codeCourt = dashboard?.codeCourt || profile?.codeCourt || '';
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(codeCourt);
+      setNotice('Code commercial copié.');
+    } catch {
+      setNotice('Copie indisponible sur cet appareil. Sélectionnez le code pour le copier.');
+    }
+  };
+  const openDemo = async () => {
+    try {
+      const response = await fetch('/api/auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await response.json();
+      if (!response.ok || !data.token) throw new Error(data.error || 'Démonstration indisponible.');
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('refreshToken', data.refreshToken);
+      localStorage.setItem('user', JSON.stringify(data.user));
+      localStorage.setItem('entrepriseId', data.user.entrepriseId);
+      localStorage.setItem('demo', '1');
+      if (data.entreprise) localStorage.setItem('entreprise', JSON.stringify(data.entreprise));
+      window.open('/', '_blank', 'noopener');
+    } catch (demoFailure) {
+      setNotice(demoFailure.message || 'Démonstration indisponible pour le moment.');
+    }
   };
   const copyReferral = async () => {
     try {
@@ -198,28 +223,29 @@ export default function CommercialPortal() {
       <span className="cp-nav-caption">Mon espace</span>
       <nav className="cp-nav" aria-label="Navigation commerciale">
         <button data-testid="commercial-nav-overview" aria-current={page === 'overview' ? 'page' : undefined} onClick={() => setPage('overview')}><span>▦</span>Vue d’ensemble</button>
+        <button data-testid="commercial-nav-sell" aria-current={page === 'sell' ? 'page' : undefined} onClick={() => setPage('sell')}><span>◈</span>Vendre</button>
         <button data-testid="commercial-nav-reports" aria-current={page === 'reports' ? 'page' : undefined} onClick={() => setPage('reports')}><span>▤</span>Rapports</button>
       </nav>
       <div className="cp-sidebar-bottom"><div className="cp-rep-profile"><span className="cp-avatar">{`${profile?.prenom?.[0] || ''}${profile?.nom?.[0] || ''}`.toUpperCase() || 'CO'}</span><div><strong data-testid="commercial-profile-name">{displayName}</strong><small>{profile?.region || 'Commercial'}</small></div></div><button className="cp-logout" data-testid="commercial-button-logout" onClick={logout}>Quitter mon espace <span aria-hidden="true">↗</span></button></div>
     </aside>
     <main className="cp-main">
-      <header className="cp-topbar"><div className="cp-mobile-brand"><span className="cp-brand-mark">O</span><strong>ComptaOrion <em>Lite</em></strong></div><div className="cp-crumb">Espace commercial <span>/</span><strong>{page === 'reports' ? 'Rapports' : 'Vue d’ensemble'}</strong></div><div className="cp-top-profile"><span className="cp-live-dot" /> Portefeuille personnel</div></header>
+      <header className="cp-topbar"><div className="cp-mobile-brand"><span className="cp-brand-mark">O</span><strong>ComptaOrion <em>Lite</em></strong></div><div className="cp-crumb">Espace commercial <span>/</span><strong>{page === 'reports' ? 'Rapports' : page === 'sell' ? 'Vendre' : 'Vue d’ensemble'}</strong></div><div className="cp-top-profile"><span className="cp-live-dot" /> Portefeuille personnel</div></header>
       <div className="cp-content">
         {notice && <div className="cp-notice" role="status" data-testid="commercial-status-notice">{notice}<button aria-label="Fermer le message" onClick={() => setNotice('')}>×</button></div>}
-        <header className="cp-page-head"><div><span className="cp-eyebrow">{page === 'reports' ? 'Votre activité · rapport' : 'Votre espace · ' + (profile?.region || 'Afrique francophone')}</span><h1>{page === 'reports' ? 'Le détail de vos résultats.' : `Bonjour ${profile?.prenom || ''}.`}</h1><p>{page === 'reports' ? 'Choisissez une période pour consulter et exporter vos ventes et commissions.' : 'Un aperçu net de vos recommandations, de vos ventes et de votre progression.'}</p></div>{page === 'reports' && <button className="cp-button cp-button-outline" data-testid="commercial-button-print" onClick={() => window.print()}>Imprimer le rapport</button>}</header>
-        {loading ? <PortalLoading /> : error ? <PortalError message={error} retry={page === 'reports' ? loadReports : loadPortal} /> : page === 'overview' ? <>
+        <header className="cp-page-head"><div><span className="cp-eyebrow">{page === 'reports' ? 'Votre activité · rapport' : page === 'sell' ? 'Vendre ComptaOrion Lite' : 'Votre espace · ' + (profile?.region || 'Afrique francophone')}</span><h1>{page === 'reports' ? 'Le détail de vos résultats.' : page === 'sell' ? 'Tout pour présenter Lite.' : `Bonjour ${profile?.prenom || ''}.`}</h1><p>{page === 'reports' ? 'Choisissez une période pour consulter et exporter vos ventes et commissions.' : page === 'sell' ? 'Forfaits, démonstration, guide client et guide commercial : de quoi vendre, sans rien promettre de trop.' : 'Un aperçu net de vos recommandations, de vos ventes et de votre progression.'}</p></div>{page === 'reports' && <button className="cp-button cp-button-outline" data-testid="commercial-button-print" onClick={() => window.print()}>Imprimer le rapport</button>}</header>
+        {loading ? <PortalLoading /> : error ? <PortalError message={error} retry={page === 'reports' ? loadReports : loadPortal} /> : page === 'sell' ? <SellPage codeCourt={codeCourt} referralLink={referralLink} onCopyCode={copyCode} onCopyLink={copyReferral} onOpenDemo={openDemo} /> : page === 'overview' ? <>
           <section className="cp-metrics" aria-label="Indicateurs commerciaux">
             <Metric label="Clients apportés" value={stats.total_clients} detail={`${stats.clients_actifs ?? 0} comptes actifs`} accent="coral" testId="commercial-metric-clients" />
-            <Metric label="Chiffre d’affaires généré" value={money(stats.ca_total)} detail={`${money(stats.ca_mois)} ce mois-ci`} accent="sand" testId="commercial-metric-revenue" />
-            <Metric label="Commissions cumulées" value={money(stats.commissions_totales)} detail={`${money(stats.commissions_mois)} ce mois-ci`} accent="ink" testId="commercial-metric-commissions" />
-            <Metric label="Taux de commission" value="10 %" detail="Fixe sur les ventes confirmées attribuées" accent="mint" testId="commercial-metric-rate" />
+            <Metric label="Ventes encaissées" value={money(stats.ca_encaisse)} detail={`${money(stats.ca_total)} de ventes enregistrées`} accent="sand" testId="commercial-metric-revenue" />
+            <Metric label="Commissions dues" value={money(stats.commissions_dues)} detail={`${money(stats.commissions_payees)} déjà payées`} accent="ink" testId="commercial-metric-commissions" />
+            <Metric label="Commissions à venir" value={money(stats.commissions_a_venir)} detail="Acquises seulement au paiement réel du client" accent="mint" testId="commercial-metric-commissions-upcoming" />
           </section>
-           <section className="cp-referral"><div><span className="cp-eyebrow">Votre lien de parrainage</span><h2>Un lien simple à partager.</h2><p>Chaque inscription attribuée à ce lien rejoint votre portefeuille.</p></div><div className="cp-link-copy"><input aria-label="Lien de parrainage" data-testid="commercial-referral-link" readOnly value={referralLink || 'Lien non disponible'} onFocus={(event) => event.target.select()} /><button className="cp-button cp-button-primary" data-testid="commercial-button-copy-link" disabled={!referralLink} onClick={copyReferral}>Copier le lien</button></div></section>
+           <section className="cp-referral"><div><span className="cp-eyebrow">Votre lien et votre code</span><h2>Un lien à partager, un code à dicter.</h2><p>Chaque inscription par ce lien, ou avec votre code saisi à l’inscription, rejoint votre portefeuille.</p></div><div className="cp-referral-tools"><div className="cp-link-copy"><input aria-label="Lien de parrainage" data-testid="commercial-referral-link" readOnly value={referralLink || 'Lien non disponible'} onFocus={(event) => event.target.select()} /><button className="cp-button cp-button-primary" data-testid="commercial-button-copy-link" disabled={!referralLink} onClick={copyReferral}>Copier le lien</button></div><div className="cp-link-copy"><input aria-label="Code commercial" data-testid="commercial-code-court" readOnly value={codeCourt || 'Code non disponible'} onFocus={(event) => event.target.select()} /><button className="cp-button cp-button-outline" data-testid="commercial-button-copy-code" disabled={!codeCourt} onClick={copyCode}>Copier le code</button></div></div></section>
           <div className="cp-overview-grid">
             <section className="cp-panel"><PanelHeader title="Mes derniers clients" detail="Entreprises associées à votre activité." /><PortalClientTable clients={(dashboard?.clients || []).slice(0, 5)} compact /></section>
             <section className="cp-panel cp-sales-panel"><PanelHeader title="Ventes récentes" detail="Ventes et commissions enregistrées." /><PortalSalesTable sales={fullSales.slice(0, 5)} compact /></section>
           </div>
-           <div className="cp-commission-note"><span className="cp-note-mark">10%</span><p><strong>Un taux clair, sans surprise.</strong> Votre commission est fixée à 10 % des ventes confirmées attribuées à votre portefeuille.</p></div>
+           <div className="cp-commission-note"><span className="cp-note-mark">10%</span><p><strong>Un taux clair, sans surprise.</strong> Votre commission est fixée à 10 % et n’est acquise que lorsque le client a réellement payé : avant, elle est « à venir » ; après confirmation du paiement, elle est « due », puis « payée » une fois versée.</p></div>
         </> : <>
           <section className="cp-report-controls" aria-label="Période du rapport">
             <label className="cp-field">Du<input type="date" data-testid="commercial-report-from" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></label>
@@ -231,14 +257,14 @@ export default function CommercialPortal() {
           <section className="cp-report-metrics">
             <Metric label="Clients apportés" value={reportStats.clients ?? '—'} detail="Sur la période sélectionnée" accent="coral" testId="commercial-report-clients" />
             <Metric label="Ventes enregistrées" value={reportStats.ventes ?? '—'} detail="Toutes les ventes attribuées" accent="sand" testId="commercial-report-sales" />
-            <Metric label="Chiffre d’affaires" value={money(reportStats.ca)} detail="XOF · période sélectionnée" accent="ink" testId="commercial-report-revenue" />
-             <Metric label="Commissions" value={money(reportStats.commissions)} detail="Ventes confirmées · taux fixe de 10 %" accent="mint" testId="commercial-report-commissions" />
+            <Metric label="Ventes encaissées" value={money(reportStats.caEncaisse)} detail={`${money(reportStats.ca)} enregistrées sur la période`} accent="ink" testId="commercial-report-revenue" />
+             <Metric label="Commissions dues et payées" value={money(reportStats.commissions)} detail={`${money(reportStats.commissionsAVenir)} à venir · taux fixe de 10 %`} accent="mint" testId="commercial-report-commissions" />
           </section>
           <section className="cp-panel cp-report-table"><PanelHeader title="Ventes de la période" detail={`${reportSales.length} ligne${reportSales.length === 1 ? '' : 's'} dans ce rapport.`} />{reportSales.length ? <PortalSalesTable sales={reportSales} /> : <PortalEmpty title="Aucune vente sur cette période." detail="Essayez d’élargir les dates pour retrouver vos résultats." />}</section>
         </>}
       </div>
     </main>
-    <nav className="cp-mobile-nav" aria-label="Navigation mobile"><button data-testid="commercial-mobile-nav-overview" aria-current={page === 'overview' ? 'page' : undefined} onClick={() => setPage('overview')}>Vue d’ensemble</button><button data-testid="commercial-mobile-nav-reports" aria-current={page === 'reports' ? 'page' : undefined} onClick={() => setPage('reports')}>Rapports</button><button data-testid="commercial-mobile-logout" onClick={logout}>Déconnexion</button></nav>
+    <nav className="cp-mobile-nav" aria-label="Navigation mobile"><button data-testid="commercial-mobile-nav-overview" aria-current={page === 'overview' ? 'page' : undefined} onClick={() => setPage('overview')}>Vue d’ensemble</button><button data-testid="commercial-mobile-nav-sell" aria-current={page === 'sell' ? 'page' : undefined} onClick={() => setPage('sell')}>Vendre</button><button data-testid="commercial-mobile-nav-reports" aria-current={page === 'reports' ? 'page' : undefined} onClick={() => setPage('reports')}>Rapports</button><button data-testid="commercial-mobile-logout" onClick={logout}>Déconnexion</button></nav>
   </div>;
 }
 
@@ -257,5 +283,79 @@ function PortalClientTable({ clients, compact = false }) {
 
 function PortalSalesTable({ sales, compact = false }) {
   if (!sales.length) return <PortalEmpty title="Aucune vente enregistrée." detail="Vos ventes apparaîtront ici dès leur attribution." />;
-  return <div className="cp-table-wrap"><table className="cp-table" data-testid="commercial-table-sales"><thead><tr><th>Client</th><th>Montant</th>{!compact && <th>Commission</th>}<th>Date</th>{!compact && <th>État</th>}</tr></thead><tbody>{sales.map((sale) => <tr key={sale.id} data-testid={`commercial-row-sale-${sale.id}`}><td><strong>{sale.clientNom || 'Entreprise sans nom'}</strong></td><td className="cp-amount">{money(sale.montantVente)}</td>{!compact && <td className="cp-amount">{money(sale.commission)}</td>}<td>{date(sale.dateVente)}</td>{!compact && <td><span className="cp-status">{sale.statut || 'Non renseigné'}</span></td>}</tr>)}</tbody></table></div>;
+  return <div className="cp-table-wrap"><table className="cp-table" data-testid="commercial-table-sales"><thead><tr><th>Client</th><th>Montant</th><th>Commission</th><th>Date</th>{!compact && <th>État</th>}</tr></thead><tbody>{sales.map((sale) => <tr key={sale.id} data-testid={`commercial-row-sale-${sale.id}`}><td><strong>{sale.clientNom || 'Entreprise sans nom'}</strong></td><td className="cp-amount">{money(sale.montantVente)}</td><td className="cp-amount">{money(sale.commission)}<small className="cp-commission-state" data-testid={`commercial-sale-state-${sale.id}`}>{sale.etatCommission || ''}</small></td><td>{date(sale.dateVente)}</td>{!compact && <td><span className="cp-status">{sale.statut || 'Non renseigné'}</span></td>}</tr>)}</tbody></table></div>;
+}
+
+// Page « Vendre » : forfaits avec prix, démonstration, guide client
+// et guide commercial court. Aucun secret d'entreprise, aucun
+// processus interne : uniquement ce qui se dit au client, plus les
+// règles de commission du commercial (10 % figés, acquise au
+// paiement réel).
+function SellPage({ codeCourt, referralLink, onCopyCode, onCopyLink, onOpenDemo }) {
+  return <>
+    <section className="cp-sell-grid" aria-label="Forfaits ComptaOrion Lite" data-testid="commercial-sell-plans">
+      <article className="cp-sell-plan" data-testid="commercial-plan-services">
+        <span className="cp-eyebrow">Forfait Services</span>
+        <p className="cp-sell-price"><strong>2 500</strong> <span>FCFA / mois</span></p>
+        <p>Pour démarrer seul ou en petite équipe : 3 utilisateurs, 3 Go de stockage, toutes les fonctionnalités de Lite.</p>
+      </article>
+      <article className="cp-sell-plan" data-testid="commercial-plan-equipe">
+        <span className="cp-eyebrow">Forfait Équipe</span>
+        <p className="cp-sell-price"><strong>10 000</strong> <span>FCFA / mois</span></p>
+        <p>Pour les équipes qui grandissent : 10 utilisateurs, 10 Go de stockage, toutes les fonctionnalités de Lite, assistance prioritaire.</p>
+      </article>
+      <article className="cp-sell-plan cp-sell-offer" data-testid="commercial-sell-offer">
+        <span className="cp-eyebrow">L’offre</span>
+        <p className="cp-sell-price"><strong>30 jours</strong> <span>d’essai gratuit</span></p>
+        <p>Puis 2 mois offerts sur l’abonnement : la facturation commence au 3e mois. L’essai démarre à la vérification de l’adresse e-mail.</p>
+      </article>
+    </section>
+
+    <section className="cp-referral" data-testid="commercial-sell-tools">
+      <div><span className="cp-eyebrow">Vos outils de vente</span><h2>Montrez, puis rattachez.</h2><p>Ouvrez la démonstration avec le client, partagez le guide, puis donnez votre lien ou dictez votre code : l’inscription sera rattachée à votre portefeuille.</p></div>
+      <div className="cp-referral-tools">
+        <div className="cp-sell-actions">
+          <button className="cp-button cp-button-primary" data-testid="commercial-button-demo" onClick={onOpenDemo}>Ouvrir la démonstration</button>
+          <a className="cp-button cp-button-outline" data-testid="commercial-link-guide" href="/guide" target="_blank" rel="noreferrer">Guide client</a>
+          <a className="cp-button cp-button-outline" data-testid="commercial-link-plans" href="/guide#forfaits" target="_blank" rel="noreferrer">Forfaits publics</a>
+        </div>
+        <div className="cp-link-copy"><input aria-label="Lien de parrainage" data-testid="commercial-sell-referral-link" readOnly value={referralLink || 'Lien non disponible'} onFocus={(event) => event.target.select()} /><button className="cp-button cp-button-primary" data-testid="commercial-sell-copy-link" disabled={!referralLink} onClick={onCopyLink}>Copier le lien</button></div>
+        <div className="cp-link-copy"><input aria-label="Code commercial" data-testid="commercial-sell-code" readOnly value={codeCourt || 'Code non disponible'} onFocus={(event) => event.target.select()} /><button className="cp-button cp-button-outline" data-testid="commercial-sell-copy-code" disabled={!codeCourt} onClick={onCopyCode}>Copier le code</button></div>
+      </div>
+    </section>
+
+    <section className="cp-panel cp-sell-guide" data-testid="commercial-sell-guide">
+      <PanelHeader title="Guide commercial" detail="Ce que vous pouvez dire, mot pour mot si besoin. La Direction d’ORIONEXA fixe les prix et les règles ci-dessous." />
+      <div className="cp-sell-guide-body">
+        <h3>À qui s’adresse Lite</h3>
+        <p>ComptaOrion Lite est fait pour les prestataires de services — professions libérales, consultants, artisans de service — qui facturent des prestations. Ce n’est pas un logiciel d’achat-revente de marchandises : il n’y a ni stock ni achats de marchandises, et c’est un positionnement, pas une limitation. Si le client vend des marchandises, dites-le franchement et orientez-le vers la Direction d’ORIONEXA plutôt que de promettre ce que Lite ne fait pas.</p>
+        <h3>Le discours, en une minute</h3>
+        <ul>
+          <li><b>Un seul compte client :</b> la liste des clients avec le solde dû, le relevé de chacun, et l’encaissement en une action depuis le compte client.</li>
+          <li><b>Facture enregistrée, comptabilisée immédiatement :</b> dès l’enregistrement, la facture compte partout — solde du client, rapports, bilan. Rien ne reste en attente dans un coin.</li>
+          <li><b>Trésorerie complète :</b> comptes de banque, de caisse et de mobile money ; paiements en espèces, virement, mobile money (TMoney / Flooz), carte et chèque, avec le numéro et la banque du chèque.</li>
+          <li><b>Vos codes comptables :</b> le client définit ses propres comptes, aucun code n’est imposé ni bloqué ; les comptes habituels sont proposés par défaut.</li>
+          <li><b>Dépenses des employés :</b> une dépense enregistrée est comptabilisée et payée immédiatement, en espèces ou par banque.</li>
+          <li><b>Exports CSV :</b> clients, factures, dépenses et écritures comptables, pour le comptable ou un auditeur.</li>
+          <li><b>TVA simple :</b> 0 %, 18 % par défaut ou taux personnalisé, choisi à l’inscription.</li>
+        </ul>
+        <h3>Ce qu’il ne faut jamais promettre</h3>
+        <ul>
+          <li>Pas d’achat-revente, pas de stock, pas d’inventaire.</li>
+          <li>Pas de circuit d’approbation des dépenses ni de remboursement différé : la dépense est payée immédiatement.</li>
+          <li>Pas de clôture d’exercice présentée comme un bouton du quotidien.</li>
+          <li>Aucun prix autre que Services 2 500 FCFA/mois et Équipe 10 000 FCFA/mois, aucune remise de votre initiative.</li>
+        </ul>
+        <h3>Comment vendre, pas à pas</h3>
+        <ol>
+          <li>Montrez la démonstration : une entreprise fictive complète, en lecture seule — rien ne peut y être modifié, le client peut tout parcourir.</li>
+          <li>Proposez l’essai gratuit de 30 jours : le client crée son compte avec votre lien, ou saisit votre code commercial à l’inscription. L’essai démarre à la vérification de son adresse e-mail.</li>
+          <li>Rappelez l’offre : après l’essai, 2 mois offerts sur l’abonnement, facturation au 3e mois.</li>
+          <li>Suivez vos clients et vos ventes dans cet espace ; vos rapports par période s’exportent en CSV et s’impriment.</li>
+        </ol>
+        <h3>Votre commission</h3>
+        <p>10 %, taux figé, non modifiable. Elle n’est acquise que lorsque le client a réellement payé : tant que le paiement n’est pas confirmé, elle est « à venir » ; une fois le paiement confirmé par la Direction d’ORIONEXA, elle devient « due », puis « payée » quand elle vous est versée. Ne promettez jamais au client un prix ou une condition en échange de votre commission.</p>
+      </div>
+    </section>
+  </>;
 }

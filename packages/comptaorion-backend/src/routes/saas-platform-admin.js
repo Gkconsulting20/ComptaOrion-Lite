@@ -15,6 +15,13 @@ import {
 } from '../schema.js';
 import { creerAbonnementPayant } from '../saas-offre.js';
 import {
+  codeCourtDeRepli,
+  ensureCommercialSchemaSafe,
+  etatCommission,
+  genererCodeCourt,
+  montantCommission,
+} from '../services/commercial.js';
+import {
   getPlatformParams,
   setPlatformParam,
   findPurgeCandidates,
@@ -67,6 +74,13 @@ function rowsOf(result) {
   return result?.rows || result || [];
 }
 
+// Colonnes code_court / paiement_confirme_at / commission_payee_at
+// créées au premier appel si absentes (voir services/commercial.js).
+router.use(async (_req, _res, next) => {
+  await ensureCommercialSchemaSafe(db);
+  next();
+});
+
 router.get('/dashboard', async (req, res) => {
   try {
     const [clientStatsResult, subscriptionStatsResult, salesStatsResult, recentClients] = await Promise.all([
@@ -96,7 +110,12 @@ router.get('/dashboard', async (req, res) => {
       `),
       db.execute(sql`
         SELECT COALESCE(SUM(montant_vente) FILTER (WHERE v.statut = 'confirmée'), 0)::numeric AS ventes,
-          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE v.statut = 'confirmée'), 0)::numeric AS commissions
+          -- Commission acquise seulement au paiement réel du client :
+          -- « commissions » = dues + payées, jamais les « à venir ».
+          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE v.statut = 'confirmée' AND v.paiement_confirme_at IS NOT NULL), 0)::numeric AS commissions,
+          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE v.statut = 'confirmée' AND v.paiement_confirme_at IS NULL), 0)::numeric AS commissions_a_venir,
+          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE v.statut = 'confirmée' AND v.paiement_confirme_at IS NOT NULL AND v.commission_payee_at IS NULL), 0)::numeric AS commissions_dues,
+          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE v.statut = 'confirmée' AND v.commission_payee_at IS NOT NULL), 0)::numeric AS commissions_payees
         FROM saas_ventes v
         JOIN saas_clients sc ON sc.id = v.client_id
         JOIN entreprises e ON e.id = sc.entreprise_id
@@ -419,13 +438,14 @@ router.post('/abonnements', async (req, res) => {
       success: true,
       message: offre.entierementGratuit
         ? 'Abonnement créé avec succès. Vente enregistrée automatiquement (entièrement gratuit — 2 mois offerts).'
-        : `Abonnement créé avec succès. Vente enregistrée automatiquement (2 mois gratuits, facturation dès le ${offre.dateDebutFacturation}).`,
+        : `Abonnement créé avec succès. Vente enregistrée automatiquement (2 mois gratuits, facturation dès le ${offre.dateDebutFacturation}). Commission à venir : elle ne sera due qu’au paiement réel du client.`,
       abonnement,
       offre: {
         moisGratuits: offre.moisGratuits,
         moisPayants: offre.moisPayants,
         montantVente: offre.montantTotal,
         commission,
+        etatCommission: 'à venir',
         dateDebutFacturation: offre.dateDebutFacturation,
       },
     });
@@ -442,11 +462,12 @@ router.get('/ventes', async (_req, res) => {
       commercial: sql`COALESCE(${saasCommerciaux.prenom} || ' ' || ${saasCommerciaux.nom}, 'Vente en ligne')`,
       client: entreprises.nom,
       montantVente: saasVentes.montantVente,
-      commission: sql`CASE WHEN ${saasVentes.statut} = 'confirmée' THEN ROUND(${saasVentes.montantVente} * 0.10, 2) ELSE 0 END`,
       dateVente: saasVentes.dateVente,
       statut: saasVentes.statut,
       source: saasVentes.source,
       dateEcheanceCommission: saasVentes.dateEcheanceCommission,
+      paiementConfirmeAt: saasVentes.paiementConfirmeAt,
+      commissionPayeeAt: saasVentes.commissionPayeeAt,
     })
       .from(saasVentes)
       .leftJoin(saasClients, eq(saasVentes.clientId, saasClients.id))
@@ -455,9 +476,72 @@ router.get('/ventes', async (_req, res) => {
       .where(eq(entreprises.isDemo, false))
       .orderBy(desc(saasVentes.dateVente))
       .limit(200);
-    res.json(list);
+    res.json(list.map((vente) => ({
+      ...vente,
+      commission: montantCommission(vente),
+      etatCommission: etatCommission(vente),
+    })));
   } catch (error) {
     res.status(500).json({ error: 'Impossible de charger les ventes SaaS.' });
+  }
+});
+
+// POST /ventes/:id/paiement-confirme — l'admin confirme que le
+// client a réellement payé : la commission passe de « à venir » à
+// « due ». Sans cette confirmation, rien n'est acquis.
+router.post('/ventes/:id/paiement-confirme', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Identifiant de vente invalide.' });
+  try {
+    const [vente] = await db.select().from(saasVentes).where(eq(saasVentes.id, id)).limit(1);
+    if (!vente) return res.status(404).json({ error: 'Vente introuvable.' });
+    if (vente.statut === 'annulée') {
+      return res.status(409).json({ error: 'Cette vente est annulée : aucun paiement ne peut être confirmé.' });
+    }
+    if (vente.paiementConfirmeAt) {
+      return res.json({ ...vente, commission: montantCommission(vente), etatCommission: etatCommission(vente) });
+    }
+    const [updated] = await db.update(saasVentes)
+      .set({ paiementConfirmeAt: new Date() })
+      .where(eq(saasVentes.id, id))
+      .returning();
+    res.json({ ...updated, commission: montantCommission(updated), etatCommission: etatCommission(updated) });
+  } catch (error) {
+    req.log?.error({ err: error }, 'Échec de confirmation du paiement');
+    res.status(500).json({ error: 'Impossible de confirmer ce paiement.' });
+  }
+});
+
+// POST /ventes/:id/commission-payee — marque la commission versée
+// au commercial. REFUSÉ tant que le paiement réel du client n'est
+// pas confirmé : une commission « à venir » ne peut pas être payée.
+router.post('/ventes/:id/commission-payee', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Identifiant de vente invalide.' });
+  try {
+    const [vente] = await db.select().from(saasVentes).where(eq(saasVentes.id, id)).limit(1);
+    if (!vente) return res.status(404).json({ error: 'Vente introuvable.' });
+    if (vente.statut === 'annulée') {
+      return res.status(409).json({ error: 'Cette vente est annulée : aucune commission n’est due.' });
+    }
+    if (!vente.paiementConfirmeAt) {
+      return res.status(409).json({
+        error: 'Commission non acquise : le paiement du client n’est pas encore confirmé. Confirmez d’abord le paiement réel, la commission deviendra due.',
+        code: 'COMMISSION_NON_ACQUISE',
+        etatCommission: 'à venir',
+      });
+    }
+    if (vente.commissionPayeeAt) {
+      return res.json({ ...vente, commission: montantCommission(vente), etatCommission: etatCommission(vente) });
+    }
+    const [updated] = await db.update(saasVentes)
+      .set({ commissionPayeeAt: new Date() })
+      .where(eq(saasVentes.id, id))
+      .returning();
+    res.json({ ...updated, commission: montantCommission(updated), etatCommission: etatCommission(updated) });
+  } catch (error) {
+    req.log?.error({ err: error }, 'Échec du marquage de commission payée');
+    res.status(500).json({ error: 'Impossible de marquer cette commission comme payée.' });
   }
 });
 
@@ -470,6 +554,7 @@ router.get('/commerciaux', async (_req, res) => {
       email: saasCommerciaux.email,
       telephone: saasCommerciaux.telephone,
       region: saasCommerciaux.region,
+      codeCourt: saasCommerciaux.codeCourt,
       commission: sql`10`,
       objectifMensuel: saasCommerciaux.objectifMensuel,
       actif: saasCommerciaux.actif,
@@ -477,7 +562,10 @@ router.get('/commerciaux', async (_req, res) => {
     })
       .from(saasCommerciaux)
       .orderBy(desc(saasCommerciaux.createdAt));
-    res.json(list);
+    res.json(list.map((commercial) => ({
+      ...commercial,
+      codeCourt: commercial.codeCourt || codeCourtDeRepli(commercial.id),
+    })));
   } catch (error) {
     res.status(500).json({ error: 'Impossible de charger les commerciaux.' });
   }
@@ -507,26 +595,42 @@ router.post('/commerciaux', async (req, res) => {
       .limit(1);
     if (existing) return res.status(409).json({ error: 'Un compte commercial utilise déjà ce courriel.' });
     const passwordHash = await bcrypt.hash(password, 12);
-    const [commercial] = await db.insert(saasCommerciaux).values({
-      nom: nom.slice(0, 255),
-      prenom: prenom.slice(0, 255),
-      email,
-      telephone: telephone.slice(0, 50) || null,
-      region: region.slice(0, 100) || null,
-      passwordHash,
-      commission: COMMISSION_RATE,
-      actif: true,
-    }).returning({
-      id: saasCommerciaux.id,
-      nom: saasCommerciaux.nom,
-      prenom: saasCommerciaux.prenom,
-      email: saasCommerciaux.email,
-      telephone: saasCommerciaux.telephone,
-      region: saasCommerciaux.region,
-      commission: saasCommerciaux.commission,
-      actif: saasCommerciaux.actif,
-      createdAt: saasCommerciaux.createdAt,
-    });
+    // Code court dicible au téléphone, unique (nouvel essai si le
+    // tirage entre en collision avec un code existant).
+    let commercial = null;
+    for (let tentative = 0; tentative < 10 && !commercial; tentative += 1) {
+      const codeCourt = genererCodeCourt();
+      const [conflit] = await db.select({ id: saasCommerciaux.id })
+        .from(saasCommerciaux)
+        .where(eq(saasCommerciaux.codeCourt, codeCourt))
+        .limit(1);
+      if (conflit) continue;
+      [commercial] = await db.insert(saasCommerciaux).values({
+        nom: nom.slice(0, 255),
+        prenom: prenom.slice(0, 255),
+        email,
+        telephone: telephone.slice(0, 50) || null,
+        region: region.slice(0, 100) || null,
+        passwordHash,
+        commission: COMMISSION_RATE,
+        codeCourt,
+        actif: true,
+      }).returning({
+        id: saasCommerciaux.id,
+        nom: saasCommerciaux.nom,
+        prenom: saasCommerciaux.prenom,
+        email: saasCommerciaux.email,
+        telephone: saasCommerciaux.telephone,
+        region: saasCommerciaux.region,
+        codeCourt: saasCommerciaux.codeCourt,
+        commission: saasCommerciaux.commission,
+        actif: saasCommerciaux.actif,
+        createdAt: saasCommerciaux.createdAt,
+      });
+    }
+    if (!commercial) {
+      return res.status(500).json({ error: 'Impossible de générer un code commercial unique. Réessayez.' });
+    }
     res.status(201).json(commercial);
   } catch (error) {
     req.log?.error({ err: error }, 'Échec de création du compte commercial');
@@ -588,15 +692,49 @@ router.patch('/commerciaux/:id', async (req, res) => {
         email: saasCommerciaux.email,
         telephone: saasCommerciaux.telephone,
         region: saasCommerciaux.region,
+        codeCourt: saasCommerciaux.codeCourt,
         commission: sql`10`,
         actif: saasCommerciaux.actif,
         createdAt: saasCommerciaux.createdAt,
       });
     if (!commercial) return res.status(404).json({ error: 'Commercial introuvable.' });
-    res.json(commercial);
+    res.json({
+      ...commercial,
+      codeCourt: commercial.codeCourt || codeCourtDeRepli(commercial.id),
+    });
   } catch (error) {
     req.log?.error({ err: error }, 'Échec de mise à jour du compte commercial');
     res.status(500).json({ error: 'Impossible de mettre à jour ce compte commercial.' });
+  }
+});
+
+// POST /commerciaux/:id/desactiver — désactivation immédiate :
+// connexion refusée, session en cours coupée, lien et code court
+// ne rattachent plus aucun client (vérifiés à chaque usage).
+router.post('/commerciaux/:id/desactiver', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Identifiant commercial invalide.' });
+  try {
+    const [commercial] = await db.update(saasCommerciaux)
+      .set({ actif: false, updatedAt: new Date() })
+      .where(eq(saasCommerciaux.id, id))
+      .returning({
+        id: saasCommerciaux.id,
+        nom: saasCommerciaux.nom,
+        prenom: saasCommerciaux.prenom,
+        email: saasCommerciaux.email,
+        codeCourt: saasCommerciaux.codeCourt,
+        actif: saasCommerciaux.actif,
+      });
+    if (!commercial) return res.status(404).json({ error: 'Commercial introuvable.' });
+    res.json({
+      ...commercial,
+      codeCourt: commercial.codeCourt || codeCourtDeRepli(commercial.id),
+      message: 'Compte commercial désactivé : connexion, session, lien et code court sont coupés immédiatement.',
+    });
+  } catch (error) {
+    req.log?.error({ err: error }, 'Échec de désactivation du compte commercial');
+    res.status(500).json({ error: 'Impossible de désactiver ce compte commercial.' });
   }
 });
 
@@ -616,7 +754,11 @@ router.get('/reports', async (req, res) => {
       ventes AS (
         SELECT commercial_id, COUNT(*)::int AS ventes,
           COALESCE(SUM(montant_vente), 0)::numeric AS ca,
-          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)), 0)::numeric AS commissions
+          -- Acquises seulement au paiement réel : dues + payées.
+          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE paiement_confirme_at IS NOT NULL), 0)::numeric AS commissions,
+          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE paiement_confirme_at IS NULL), 0)::numeric AS commissions_a_venir,
+          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE paiement_confirme_at IS NOT NULL AND commission_payee_at IS NULL), 0)::numeric AS commissions_dues,
+          COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE commission_payee_at IS NOT NULL), 0)::numeric AS commissions_payees
         FROM saas_ventes
         WHERE commercial_id IS NOT NULL
           AND statut = 'confirmée'
@@ -624,11 +766,14 @@ router.get('/reports', async (req, res) => {
           AND date_vente < (${period.to}::date + interval '1 day')
         GROUP BY commercial_id
       )
-      SELECT c.id, c.nom, c.prenom, c.region,
+      SELECT c.id, c.nom, c.prenom, c.region, c.code_court AS "codeCourt",
         COALESCE(cl.clients, 0)::int AS clients,
         COALESCE(v.ventes, 0)::int AS ventes,
         COALESCE(v.ca, 0)::numeric AS ca,
-        COALESCE(v.commissions, 0)::numeric AS commissions
+        COALESCE(v.commissions, 0)::numeric AS commissions,
+        COALESCE(v.commissions_a_venir, 0)::numeric AS commissions_a_venir,
+        COALESCE(v.commissions_dues, 0)::numeric AS commissions_dues,
+        COALESCE(v.commissions_payees, 0)::numeric AS commissions_payees
       FROM saas_commerciaux c
       LEFT JOIN clients cl ON cl.commercial_id = c.id
       LEFT JOIN ventes v ON v.commercial_id = c.id
@@ -640,7 +785,10 @@ router.get('/reports', async (req, res) => {
       ventes: sum.ventes + Number(row.ventes || 0),
       ca: sum.ca + Number(row.ca || 0),
       commissions: sum.commissions + Number(row.commissions || 0),
-    }), { clients: 0, ventes: 0, ca: 0, commissions: 0 });
+      commissions_a_venir: sum.commissions_a_venir + Number(row.commissions_a_venir || 0),
+      commissions_dues: sum.commissions_dues + Number(row.commissions_dues || 0),
+      commissions_payees: sum.commissions_payees + Number(row.commissions_payees || 0),
+    }), { clients: 0, ventes: 0, ca: 0, commissions: 0, commissions_a_venir: 0, commissions_dues: 0, commissions_payees: 0 });
     res.json({ period, totals, commerciaux });
   } catch (error) {
     req.log?.error({ err: error }, 'Échec de génération du rapport commercial');

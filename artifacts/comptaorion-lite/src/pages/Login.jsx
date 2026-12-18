@@ -17,6 +17,9 @@ const initialRegister = {
   // 18 % par défaut, 0 % (exonéré) ou taux personnalisé (0 à 100 %).
   tauxTva: 18,
   commercialId: new URLSearchParams(window.location.search).get('ref') || '',
+  // Code court du commercial, dicible au téléphone (facultatif) :
+  // pré-rempli si le lien contient ?code=…, sinon saisi à la main.
+  codeCommercial: new URLSearchParams(window.location.search).get('code') || '',
 };
 
 export function Login({ onLoginSuccess, initialMessage = '', initialMode = 'login' }) {
@@ -302,6 +305,9 @@ export function Login({ onLoginSuccess, initialMessage = '', initialMode = 'logi
                     <input type="number" min="0" max="100" step="0.01" placeholder="Ex. : 7,5" value={tauxTvaPerso} onChange={(event) => setTauxTvaPerso(event.target.value)} required />
                   </label>
                 )}
+                <label>Code commercial <span>Facultatif</span>
+                  <input autoComplete="off" autoCapitalize="characters" placeholder="Code communiqué par votre commercial" value={registerData.codeCommercial} onChange={(event) => setRegisterData({ ...registerData, codeCommercial: event.target.value.toUpperCase() })} data-testid="register-code-commercial" />
+                </label>
               </div>
               <button className="auth-submit" type="submit" disabled={loading}>{loading ? 'Création…' : 'Créer mon compte'}<span aria-hidden="true">→</span></button>
               <div className="auth-switch">Déjà inscrit ? <button type="button" onClick={() => changeMode('login')}>Retour à la connexion</button></div>

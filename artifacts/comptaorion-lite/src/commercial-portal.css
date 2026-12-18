@@ -189,3 +189,26 @@
   .cp-content { max-width: none; padding: 0; }
   .cp-app { background: #fff; }
 }
+
+/* Page Vendre + code court + états de commission (18 déc. 2026) */
+.cp-referral-tools { display: grid; gap: 10px; min-width: 0; }
+.cp-sell-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.cp-sell-plan { border: 1px solid var(--cp-line); border-radius: 14px; padding: 18px; background: var(--cp-card); }
+.cp-sell-plan p { margin: 8px 0 0; color: var(--cp-muted); font-size: 11px; line-height: 1.6; }
+.cp-sell-price { margin: 10px 0 0; color: var(--cp-ink); }
+.cp-sell-price strong { font: 600 30px 'Space Grotesk', sans-serif; letter-spacing: -1px; }
+.cp-sell-price span { font-size: 11px; color: var(--cp-muted); }
+.cp-sell-offer { background: var(--cp-ink); border-color: var(--cp-ink); }
+.cp-sell-offer .cp-eyebrow { color: var(--cp-sand); }
+.cp-sell-offer .cp-sell-price, .cp-sell-offer p { color: #f7f2e8; }
+.cp-sell-offer .cp-sell-price span { color: #b7c4bd; }
+.cp-sell-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp-sell-actions .cp-button { text-decoration: none; }
+.cp-sell-guide { margin-top: 18px; }
+.cp-sell-guide-body { padding: 4px 2px 8px; font-size: 12px; line-height: 1.65; color: var(--cp-ink); }
+.cp-sell-guide-body h3 { margin: 18px 0 6px; font: 600 14px 'Space Grotesk', sans-serif; }
+.cp-sell-guide-body h3:first-child { margin-top: 6px; }
+.cp-sell-guide-body p, .cp-sell-guide-body ul, .cp-sell-guide-body ol { margin: 0 0 8px; color: #43524c; }
+.cp-sell-guide-body li { margin-bottom: 4px; }
+.cp-commission-state { display: block; color: var(--cp-muted); font-size: 9px; text-transform: capitalize; }
+@media (max-width: 1000px) { .cp-sell-grid { grid-template-columns: 1fr; } }

@@ -4,10 +4,24 @@ import { saasCommerciaux, saasClients, saasVentes, entreprises } from '../schema
 import { eq, desc, sql } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import {
+  codeCourtDeRepli,
+  ensureCommercialSchemaSafe,
+  etatCommission,
+  montantCommission,
+  totauxCommissions,
+} from '../services/commercial.js';
 
 const router = express.Router();
 
 const JWT_SECRET = process.env.JWT_SECRET;
+
+// Colonnes code_court / paiement_confirme_at / commission_payee_at
+// créées au premier appel si absentes (voir services/commercial.js).
+router.use(async (_req, _res, next) => {
+  await ensureCommercialSchemaSafe(db);
+  next();
+});
 
 async function authenticateCommercial(req, res, next) {
   const authHeader = req.headers.authorization;
@@ -30,6 +44,8 @@ async function authenticateCommercial(req, res, next) {
       .from(saasCommerciaux)
       .where(eq(saasCommerciaux.id, Number(decoded.id)))
       .limit(1);
+    // Désactivation immédiate : une session en cours est coupée dès
+    // que l'admin désactive le compte.
     if (!account?.actif || account.email !== decoded.email) {
       return res.status(401).json({ error: 'Session commerciale expirée ou désactivée.' });
     }
@@ -73,8 +89,8 @@ router.post('/login', async (req, res) => {
 
     if (!JWT_SECRET) return res.status(503).json({ error: 'Authentification commerciale non configurée.' });
     const token = jwt.sign(
-      { 
-        id: commercial.id, 
+      {
+        id: commercial.id,
         email: commercial.email,
         nom: commercial.nom,
         prenom: commercial.prenom,
@@ -93,6 +109,7 @@ router.post('/login', async (req, res) => {
         prenom: commercial.prenom,
         email: commercial.email,
         region: commercial.region,
+        codeCourt: commercial.codeCourt || codeCourtDeRepli(commercial.id),
         commission: 10
       }
     });
@@ -111,6 +128,7 @@ router.get('/me', authenticateCommercial, async (req, res) => {
       email: saasCommerciaux.email,
       telephone: saasCommerciaux.telephone,
       region: saasCommerciaux.region,
+      codeCourt: saasCommerciaux.codeCourt,
       commission: sql`10`,
       objectifMensuel: saasCommerciaux.objectifMensuel
     })
@@ -122,15 +140,53 @@ router.get('/me', authenticateCommercial, async (req, res) => {
       return res.status(404).json({ error: 'Commercial non trouvé' });
     }
 
-    res.json(commercial);
+    res.json({
+      ...commercial,
+      codeCourt: commercial.codeCourt || codeCourtDeRepli(commercial.id),
+      lienParrainage: `/?ref=${commercial.id}`,
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
+// Une ligne de vente présentée au commercial : montant, commission
+// de 10 % et son état (à venir / due / payée). Jamais de données
+// comptables du client, jamais les ventes d'un autre commercial.
+function presenterVente(vente) {
+  return {
+    id: vente.id,
+    clientNom: vente.clientNom,
+    montantVente: vente.montantVente,
+    commission: montantCommission(vente),
+    etatCommission: etatCommission(vente),
+    paiementConfirmeAt: vente.paiementConfirmeAt || null,
+    commissionPayeeAt: vente.commissionPayeeAt || null,
+    dateVente: vente.dateVente,
+    statut: vente.statut,
+  };
+}
+
+const champsVente = {
+  id: saasVentes.id,
+  clientNom: entreprises.nom,
+  montantVente: saasVentes.montantVente,
+  paiementConfirmeAt: saasVentes.paiementConfirmeAt,
+  commissionPayeeAt: saasVentes.commissionPayeeAt,
+  dateVente: saasVentes.dateVente,
+  statut: saasVentes.statut,
+};
+
 router.get('/dashboard', authenticateCommercial, async (req, res) => {
   try {
-    const commercialId = req.commercial.id;
+    const commercialId = Number(req.commercial.id);
+
+    const [profil] = await db.select({
+      codeCourt: saasCommerciaux.codeCourt,
+    })
+      .from(saasCommerciaux)
+      .where(eq(saasCommerciaux.id, commercialId))
+      .limit(1);
 
     const clients = await db.select({
       id: saasClients.id,
@@ -144,37 +200,40 @@ router.get('/dashboard', authenticateCommercial, async (req, res) => {
     .where(eq(saasClients.commercialId, commercialId))
     .orderBy(desc(saasClients.dateInscription));
 
-    const ventes = await db.select({
-      id: saasVentes.id,
-      clientNom: entreprises.nom,
-      montantVente: saasVentes.montantVente,
-      commission: sql`CASE WHEN ${saasVentes.statut} = 'confirmée' THEN ROUND(${saasVentes.montantVente} * 0.10, 2) ELSE 0 END`,
-      dateVente: saasVentes.dateVente,
-      statut: saasVentes.statut
-    })
+    const ventesBrutes = await db.select(champsVente)
     .from(saasVentes)
     .leftJoin(saasClients, eq(saasVentes.clientId, saasClients.id))
     .leftJoin(entreprises, eq(saasClients.entrepriseId, entreprises.id))
     .where(eq(saasVentes.commercialId, commercialId))
     .orderBy(desc(saasVentes.dateVente));
 
-    const statsResult = await db.execute(sql`
-      SELECT
-        (SELECT COUNT(*) FROM saas_clients WHERE commercial_id = ${commercialId})::int AS total_clients,
-        (SELECT COUNT(*) FROM saas_clients WHERE commercial_id = ${commercialId} AND statut = 'actif')::int AS clients_actifs,
-        COALESCE(SUM(montant_vente) FILTER (WHERE statut = 'confirmée'), 0)::numeric AS ca_total,
-        COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE statut = 'confirmée'), 0)::numeric AS commissions_totales,
-        COALESCE(SUM(montant_vente) FILTER (WHERE statut = 'confirmée' AND date_vente >= date_trunc('month', CURRENT_DATE)), 0)::numeric AS ca_mois,
-        COALESCE(SUM(ROUND(montant_vente * 0.10, 2)) FILTER (WHERE statut = 'confirmée' AND date_vente >= date_trunc('month', CURRENT_DATE)), 0)::numeric AS commissions_mois
-      FROM saas_ventes
-      WHERE commercial_id = ${commercialId}
-    `);
-    const stats = statsResult.rows?.[0] || statsResult[0] || {};
+    const ventes = ventesBrutes.map(presenterVente);
+    // Comptage corrigé (18 déc. 2026) : une commission n'est acquise
+    // qu'au paiement réel du client. « À venir » reste séparée.
+    const totaux = totauxCommissions(ventesBrutes);
+    const debutMois = new Date();
+    debutMois.setDate(1);
+    debutMois.setHours(0, 0, 0, 0);
+    const totauxMois = totauxCommissions(
+      ventesBrutes.filter((vente) => new Date(vente.dateVente) >= debutMois),
+    );
 
     res.json({
-      stats: stats || {},
+      stats: {
+        total_clients: clients.length,
+        clients_actifs: clients.filter((client) => client.statut === 'actif').length,
+        ca_total: totaux.caEnregistre,
+        ca_encaisse: totaux.caEncaisse,
+        ca_mois: totauxMois.caEnregistre,
+        commissions_totales: totaux.acquises,
+        commissions_a_venir: totaux.aVenir,
+        commissions_dues: totaux.dues,
+        commissions_payees: totaux.payees,
+        commissions_mois: totauxMois.acquises,
+      },
       clients,
       ventes,
+      codeCourt: profil?.codeCourt || codeCourtDeRepli(commercialId),
       lienParrainage: `/?ref=${commercialId}`
     });
   } catch (error) {
@@ -205,14 +264,7 @@ router.get('/reports', authenticateCommercial, async (req, res) => {
   try {
     const commercialId = Number(req.commercial.id);
     const [salesResult, clientCountResult] = await Promise.all([
-      db.select({
-        id: saasVentes.id,
-        clientNom: entreprises.nom,
-        montantVente: saasVentes.montantVente,
-        commission: sql`CASE WHEN ${saasVentes.statut} = 'confirmée' THEN ROUND(${saasVentes.montantVente} * 0.10, 2) ELSE 0 END`,
-        dateVente: saasVentes.dateVente,
-        statut: saasVentes.statut,
-      })
+      db.select(champsVente)
         .from(saasVentes)
         .leftJoin(saasClients, eq(saasVentes.clientId, saasClients.id))
         .leftJoin(entreprises, eq(saasClients.entrepriseId, entreprises.id))
@@ -228,15 +280,19 @@ router.get('/reports', authenticateCommercial, async (req, res) => {
           AND date_inscription < (${period.to}::date + interval '1 day')
       `),
     ]);
-    const confirmed = salesResult.filter((sale) => sale.statut === 'confirmée');
     const clientCount = clientCountResult.rows?.[0] || clientCountResult[0] || {};
+    const totaux = totauxCommissions(salesResult);
     const stats = {
       clients: Number(clientCount.clients || 0),
       ventes: salesResult.length,
-      ca: confirmed.reduce((sum, sale) => sum + Number(sale.montantVente || 0), 0),
-      commissions: confirmed.reduce((sum, sale) => sum + Number(sale.commission || 0), 0),
+      ca: totaux.caEnregistre,
+      caEncaisse: totaux.caEncaisse,
+      commissions: totaux.acquises,
+      commissionsAVenir: totaux.aVenir,
+      commissionsDues: totaux.dues,
+      commissionsPayees: totaux.payees,
     };
-    res.json({ period, stats, ventes: salesResult });
+    res.json({ period, stats, ventes: salesResult.map(presenterVente) });
   } catch (error) {
     req.log?.error({ err: error }, 'Erreur rapport commercial');
     res.status(500).json({ error: 'Impossible de générer le rapport commercial.' });

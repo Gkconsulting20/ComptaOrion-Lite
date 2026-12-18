@@ -1385,7 +1385,11 @@ export const saasCommerciaux = pgTable('saas_commerciaux', {
   telephone: varchar('telephone', { length: 50 }),
   passwordHash: varchar('password_hash', { length: 255 }), // Pour authentification espace commercial
   region: varchar('region', { length: 100 }), // Afrique de l'Ouest, Centrale, etc.
-  commission: decimal('commission', { precision: 5, scale: 2 }).default('10'), // % de commission - modifiable par admin uniquement
+  commission: decimal('commission', { precision: 5, scale: 2 }).default('10'), // % de commission - figé à 10, non modifiable
+  // Code court dicible au téléphone (18 déc. 2026), en plus du lien
+  // de parrainage : saisi à l'inscription d'essai, il rattache le
+  // client au commercial. Unique quand il est renseigné.
+  codeCourt: varchar('code_court', { length: 20 }),
   objectifMensuel: decimal('objectif_mensuel', { precision: 15, scale: 2 }),
   nbClientsActifs: integer('nb_clients_actifs').default(0),
   actif: boolean('actif').default(true),
@@ -1419,6 +1423,12 @@ export const saasVentes = pgTable('saas_ventes', {
   // que quand le client paie vraiment, donc à partir du début de
   // facturation de l'abonnement (début + mois gratuits).
   dateEcheanceCommission: date('date_echeance_commission'),
+  // Commission acquise seulement au paiement réel (18 déc. 2026) :
+  // paiement_confirme_at posé par l'admin quand le client a payé
+  // (commission « due »), commission_payee_at quand elle est versée
+  // au commercial (« payée »). Les deux NULL = « à venir ».
+  paiementConfirmeAt: timestamp('paiement_confirme_at', { withTimezone: true }),
+  commissionPayeeAt: timestamp('commission_payee_at', { withTimezone: true }),
   dateVente: timestamp('date_vente').defaultNow(),
   statut: varchar('statut', { length: 50 }).default('confirmée'), // confirmée, annulée
   source: varchar('source', { length: 50 }).default('commercial'), // commercial, web, api

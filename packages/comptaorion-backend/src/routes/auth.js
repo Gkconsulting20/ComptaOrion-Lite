@@ -12,6 +12,11 @@ import {
 } from '../auth.js';
 import { initializeSyscohadaForEnterprise } from '../services/syscohadaService.js';
 import { getSaasAccess } from '../trial-access.js';
+import {
+  codeCourtValide,
+  ensureCommercialSchemaSafe,
+  normaliserCodeCourt,
+} from '../services/commercial.js';
 import { normaliserTauxTva, TAUX_TVA_DEFAUT } from '../utils/tva.js';
 import emailService from '../services/emailService.js';
 import {
@@ -77,6 +82,8 @@ router.post('/register', async (req, res) => {
       tauxTva: tauxTvaDemande,
       entrepriseTauxTva: tauxTvaDemandeAlias,
       commercialId: referralCommercialId,
+      codeCommercial,
+      codeCourt: codeCourtSaisi,
     } = req.body;
 
     const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -124,17 +131,46 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Ce nom d’utilisateur est déjà utilisé.' });
     }
 
+    // Rattachement commercial : lien de parrainage (?ref=<id>) ou
+    // code court dicible au téléphone, saisi à l'inscription
+    // (18 déc. 2026). Un code invalide ou un commercial désactivé
+    // donne une erreur claire et aucun rattachement n'est fait.
     let referralCommercial = null;
+    let rattachementParCode = false;
+    const codeNormalise = normaliserCodeCourt(codeCommercial ?? codeCourtSaisi ?? '');
+    if (codeNormalise) {
+      if (!codeCourtValide(codeNormalise)) {
+        return res.status(400).json({ error: 'Code commercial invalide. Vérifiez le code communiqué par votre commercial, ou laissez le champ vide.' });
+      }
+      await ensureCommercialSchemaSafe(db);
+      const [parCode] = await db.select({ id: saasCommerciaux.id, actif: saasCommerciaux.actif })
+        .from(saasCommerciaux)
+        .where(sql`UPPER(${saasCommerciaux.codeCourt}) = ${codeNormalise}`)
+        .limit(1);
+      if (!parCode) {
+        return res.status(400).json({ error: 'Code commercial invalide. Vérifiez le code communiqué par votre commercial, ou laissez le champ vide.' });
+      }
+      if (!parCode.actif) {
+        return res.status(400).json({ error: 'Ce code commercial n’est plus disponible. Laissez le champ vide pour continuer sans code.' });
+      }
+      referralCommercial = parCode;
+      rattachementParCode = true;
+    }
     if (referralCommercialId !== undefined && referralCommercialId !== null && referralCommercialId !== '') {
       const parsedCommercialId = Number(referralCommercialId);
       if (!Number.isSafeInteger(parsedCommercialId) || parsedCommercialId < 1) {
         return res.status(400).json({ error: 'Lien de commercial invalide.' });
       }
-      [referralCommercial] = await db.select({ id: saasCommerciaux.id })
-        .from(saasCommerciaux)
-        .where(and(eq(saasCommerciaux.id, parsedCommercialId), eq(saasCommerciaux.actif, true)))
-        .limit(1);
-      if (!referralCommercial) return res.status(400).json({ error: 'Ce lien commercial n’est plus disponible.' });
+      if (referralCommercial && referralCommercial.id !== parsedCommercialId) {
+        return res.status(400).json({ error: 'Le code commercial et le lien de parrainage ne correspondent pas au même commercial. Vérifiez le code, ou laissez le champ vide.' });
+      }
+      if (!referralCommercial) {
+        [referralCommercial] = await db.select({ id: saasCommerciaux.id })
+          .from(saasCommerciaux)
+          .where(and(eq(saasCommerciaux.id, parsedCommercialId), eq(saasCommerciaux.actif, true)))
+          .limit(1);
+        if (!referralCommercial) return res.status(400).json({ error: 'Ce lien commercial n’est plus disponible.' });
+      }
     }
 
     const passwordHash = await hashPassword(password);
@@ -166,7 +202,11 @@ router.post('/register', async (req, res) => {
         commercialId: referralCommercial?.id || null,
         statut: 'trial',
         source: referralCommercial ? 'commercial' : 'web',
-        notes: referralCommercial ? `Inscription via le lien du commercial #${referralCommercial.id}` : null,
+        notes: referralCommercial
+          ? (rattachementParCode
+            ? `Inscription via le code court du commercial #${referralCommercial.id}`
+            : `Inscription via le lien du commercial #${referralCommercial.id}`)
+          : null,
       }).returning();
       return { newEntreprise: createdEntreprise, newUser: createdUser, newSaasClient: createdSaasClient };
     });
