@@ -17,7 +17,7 @@
 // - MRR : une entreprise en période gratuite ne contribue pas ; une
 //   fois la facturation commencée, elle contribue à hauteur du prix
 //   mensuel de son plan.
-// - Durée ≤ 2 mois : montant 0, commission 0, vente à 0 FCFA.
+// - Durée ≤ 2 mois : montant 0, commission 0, vente à 0 XOF.
 //
 // Les lignes déjà en base (sans mois_gratuits ni
 // date_debut_facturation) sont traitées comme sans mois gratuit :

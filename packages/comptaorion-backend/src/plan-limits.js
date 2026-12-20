@@ -1,8 +1,8 @@
 // ============================================================
 // LIMITES DES FORFAITS — UTILISATEURS & STOCKAGE
 // ============================================================
-// Décision du fondateur (27 nov. 2026) : Lite Services 2 500 FCFA/mois
-// (3 utilisateurs, 3 Go) / Équipe 10 000 FCFA/mois (10 utilisateurs,
+// Décision du fondateur (27 nov. 2026) : Lite Services 2 500 XOF/mois
+// (3 utilisateurs, 3 Go) / Équipe 10 000 XOF/mois (10 utilisateurs,
 // 10 Go, assistance prioritaire), essai 30 jours puis 2 mois offerts.
 // La page publique /guide « Nos forfaits » énonce déjà ces limites ;
 // ce module les fait APPLIQUER par le logiciel.

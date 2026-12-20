@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { abonnements, plansAbonnement, facturesAbonnement, saasClients } from '../schema.js';
 import { getTrialEnd } from '../trial-access.js';
 import { eq } from 'drizzle-orm';
+import { normalizeCurrency, normalizeCurrencyText } from '../utils/currency.js';
 
 const router = Router();
 
@@ -25,7 +26,11 @@ async function findAbonnementById(id) {
 router.get('/plans', async (req, res) => {
   try {
     const plans = await db.select().from(plansAbonnement).where(eq(plansAbonnement.actif, true));
-    res.json(plans);
+    res.json(plans.map((plan) => ({
+      ...plan,
+      devise: normalizeCurrency(plan.devise),
+      descriptionFeatures: normalizeCurrencyText(plan.descriptionFeatures),
+    })));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

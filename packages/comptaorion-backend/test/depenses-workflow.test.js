@@ -10,7 +10,7 @@ const { default: depensesRouter } = await import('../src/routes/dépenses.js');
 
 // Workflow d'approbation des dépenses (Lite) — exercice 2026,
 // entreprise test 13, dépense n° 21 : « Avance frais mission -
-// decembre 2026 », 15 000 FCFA, catégorie Transport (id 8).
+// decembre 2026 », 15 000 XOF, catégorie Transport (id 8).
 // Erreurs corrigées : l'approbation ne créait aucune écriture (la
 // charge n'atteignait jamais le résultat) ; le remboursement créait
 // D 421 / C 57 valide=false ; et « 0.00 » + 15000 = « 0.0015000 »

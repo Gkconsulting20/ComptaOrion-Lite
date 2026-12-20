@@ -15,7 +15,8 @@ import './lite.css';
 setAuthTokenGetter(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('token')));
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const money = (v, currency = 'FCFA') => `${Math.round(Number(v) || 0).toLocaleString('fr-FR')} ${currency}`;
+const normalizeCurrency = (currency) => ['FCFA', 'CFA'].includes(String(currency || '').trim().toUpperCase()) ? 'XOF' : (currency || 'XOF');
+const money = (v, currency = 'XOF') => `${Math.round(Number(v) || 0).toLocaleString('fr-FR')} ${normalizeCurrency(currency)}`;
 const unwrap = (r) => r?.data?.data || r?.data || r || [];
 const dateOf = (x) => String(x || '').slice(0, 10);
 // Factures fournisseurs : l'API GET /achats/factures renvoie des lignes
@@ -141,7 +142,7 @@ function LiteShell({ user, onLogout }) {
   const [online, setOnline] = useState(navigator.onLine);
   const [pending, setPending] = useState(0);
   const [pendingItems, setPendingItems] = useState([]);
-  const [settings, setSettings] = useState(() => JSON.parse(localStorage.getItem(`lite-settings-${user.id || user.entrepriseId}`) || '{"language":"fr","currency":"FCFA"}'));
+  const [settings, setSettings] = useState(() => { const saved = JSON.parse(localStorage.getItem(`lite-settings-${user.id || user.entrepriseId}`) || '{"language":"fr","currency":"XOF"}'); return { ...saved, currency: normalizeCurrency(saved.currency) }; });
   const [installPrompt, setInstallPrompt] = useState(null);
   const [toast, setToast] = useState('');
   const scope = `${user.entrepriseId || 'company-none'}:${user.id || 'user-none'}`;
@@ -829,7 +830,7 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
   }, []);
   useEffect(() => {
     if (entreprise) {
-      setEntForm({ nom: entreprise.nom || '', raisonSociale: entreprise.raisonSociale || '', adresse: entreprise.adresse || '', ville: entreprise.ville || '', pays: entreprise.pays || '', telephone: entreprise.telephone || '', email: entreprise.email || '', devise: entreprise.devise || 'FCFA', systemeComptable: entreprise.systemeComptable || 'SYSCOHADA' });
+      setEntForm({ nom: entreprise.nom || '', raisonSociale: entreprise.raisonSociale || '', adresse: entreprise.adresse || '', ville: entreprise.ville || '', pays: entreprise.pays || '', telephone: entreprise.telephone || '', email: entreprise.email || '', devise: normalizeCurrency(entreprise.devise), systemeComptable: entreprise.systemeComptable || 'SYSCOHADA' });
       const taux = Number(entreprise.tauxTva);
       if (taux === 0) setTvaMode('0');
       else if (taux === 18) setTvaMode('18');
@@ -914,7 +915,7 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
         <label>{t('Pays', 'Country')}<input value={entForm.pays} onChange={e => setEntForm({ ...entForm, pays: e.target.value })} /></label>
         <label>{t('Téléphone', 'Phone')}<input value={entForm.telephone} onChange={e => setEntForm({ ...entForm, telephone: e.target.value })} /></label>
         <label>{t('Courriel', 'Email')}<input type="email" value={entForm.email} onChange={e => setEntForm({ ...entForm, email: e.target.value })} /></label>
-        <label>{t('Devise', 'Currency')}<select value={entForm.devise} onChange={e => setEntForm({ ...entForm, devise: e.target.value })}><option>FCFA</option><option>EUR</option><option>USD</option></select></label>
+        <label>{t('Devise', 'Currency')}<select value={entForm.devise} onChange={e => setEntForm({ ...entForm, devise: e.target.value })}><option>XOF</option><option>EUR</option><option>USD</option></select></label>
         <label>{t('Taux de TVA', 'VAT rate')}<select value={tvaMode} onChange={e => setTvaMode(e.target.value)}><option value="0">0 %</option><option value="18">18 %</option><option value="personnalise">{t('Personnalisé', 'Custom')}</option></select></label>
         {tvaMode === 'personnalise' && <label>{t('Taux personnalisé (%)', 'Custom rate (%)')}<input type="number" min="0" max="100" step="0.01" required value={tvaPerso} onChange={e => setTvaPerso(e.target.value)} /></label>}
         <label>{t('Système comptable', 'Accounting system')}<select value={entForm.systemeComptable} onChange={e => setEntForm({ ...entForm, systemeComptable: e.target.value })}><option value="SYSCOHADA">SYSCOHADA</option><option value="IFRS">IFRS</option><option value="PCG">PCG</option></select></label>
@@ -956,7 +957,7 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
       </label>
       <label>{t('Devise affichée', 'Displayed currency')}
         <select value={settings.currency} onChange={e => saveSettings({ ...settings, currency: e.target.value })}>
-          <option>FCFA</option>
+          <option>XOF</option>
           <option>EUR</option>
           <option>USD</option>
         </select>

@@ -28,7 +28,7 @@ function quoteDiscount(invoice, party) {
 // Conservés : escompte, note de débit, chèques à déposer.
 // « Encaisser » est une action, jamais un nom d'onglet ou de section.
 export default function AccountingAccountsPage({ clients = [], invoices = [], settings = {}, t = (fr) => fr, onChanged }) {
-  const currency = settings.currency || 'FCFA';
+  const currency = settings.currency || 'XOF';
   const [section, setSection] = useState('clients');
   const [banks, setBanks] = useState([]);
   const [checks, setChecks] = useState([]);

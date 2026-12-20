@@ -21,8 +21,8 @@ import {
 } from '../src/schema.js';
 
 // Limites des forfaits Lite (Cap, 27 nov. 2026) :
-// Services 2 500 FCFA/mois (3 utilisateurs, 3 Go) / Équipe 10 000
-// FCFA/mois (10 utilisateurs, 10 Go). Modèle de refus : Orion Santé
+// Services 2 500 XOF/mois (3 utilisateurs, 3 Go) / Équipe 10 000
+// XOF/mois (10 utilisateurs, 10 Go). Modèle de refus : Orion Santé
 // (403 « Limite du plan ... atteinte ... »).
 // Contraintes : essai, démo et propriétaire de la plateforme ne sont
 // jamais bloqués. Les plans Lite sont des brouillons en base

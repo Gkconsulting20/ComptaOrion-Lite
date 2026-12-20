@@ -272,8 +272,9 @@ class EmailService {
    */
   getInvoiceEmailTemplate(facture, client, entreprise) {
     const couleurPrincipale = entreprise.factureCouleurPrincipale || '#3498db';
-    const devise = entreprise.devise || 'FCFA';
-    const symboleDevise = entreprise.symboleDevise || devise;
+    const normalizeCurrency = (value) => ['FCFA', 'CFA'].includes(String(value || '').trim().toUpperCase()) ? 'XOF' : (value || 'XOF');
+    const devise = normalizeCurrency(entreprise.devise);
+    const symboleDevise = normalizeCurrency(entreprise.symboleDevise || devise);
     const montantTotal = facture.totalTTC || facture.montantTotal || 0;
 
     const montantFormate = `${new Intl.NumberFormat('fr-FR', {

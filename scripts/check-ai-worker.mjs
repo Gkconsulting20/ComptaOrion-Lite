@@ -2,7 +2,7 @@
 // Lite development DB, in a local Worker. Never deploys. Creates only a fresh
 // synthetic tenant and removes its own rows at the end.
 // Usage: node scripts/check-ai-worker.mjs generated-artifacts/test-receipt.png
-// Receipt fixture: purchase receipt, 5000 FCFA, dated 2026-10-16.
+// Receipt fixture: purchase receipt, 5000 XOF, dated 2026-10-16.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -25,7 +25,7 @@ let worker, companyId;
 const nodeEgress = process.argv.includes('--node-egress');
 try {
   const suffix = randomUUID();
-  const company = await pool.query('INSERT INTO entreprises (nom, devise) VALUES ($1, $2) RETURNING id', [`AI Worker QA ${suffix}`, 'FCFA']);
+  const company = await pool.query('INSERT INTO entreprises (nom, devise) VALUES ($1, $2) RETURNING id', [`AI Worker QA ${suffix}`, 'XOF']);
   companyId = company.rows[0].id;
   const user = (await pool.query(
     'INSERT INTO users (entreprise_id, username, email, password_hash, role, actif) VALUES ($1, $2, $3, $4, $5, false) RETURNING id',
@@ -118,7 +118,7 @@ try {
   assert.equal(before.rows[0].n, 0);
   const confirmation = {
     draftToken: prepared.body.data.draftToken, confirmed: true,
-    draft: { ...prepared.body.data.draft, description: 'Synthetic Worker transport QA', devise: 'FCFA' },
+    draft: { ...prepared.body.data.draft, description: 'Synthetic Worker transport QA', devise: 'XOF' },
   };
   assert.equal((await call('/confirm', { ...confirmation, confirmed: false })).status, 400);
   assert.equal((await call('/confirm', confirmation, foreignToken)).status, 403);

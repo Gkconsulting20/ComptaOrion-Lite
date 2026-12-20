@@ -1,6 +1,6 @@
 // Trésorerie — alimentation par les encaissements (ComptaOrioLite).
 //
-// Problème (exercice 2026, entreprise test 13) : 1 781 800 FCFA
+// Problème (exercice 2026, entreprise test 13) : 1 781 800 XOF
 // encaissés (ventes comptant + paiements de factures à crédit) mais
 // AUCUNE ligne dans transactions_tresorerie — le module Trésorerie
 // était vide. Deux causes :

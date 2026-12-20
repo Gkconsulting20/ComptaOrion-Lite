@@ -30,7 +30,7 @@ test('la page publique /guide affiche les deux forfaits décidés', () => {
   assert.match(guide, /2 500/);
   assert.match(guide, /Équipe/);
   assert.match(guide, /10 000/);
-  assert.match(guide, /FCFA \/ mois/);
+  assert.match(guide, /XOF \/ mois/);
 });
 
 test('la page publique /guide affiche les limites décidées de chaque forfait', () => {

@@ -418,7 +418,7 @@ export async function executerClotureExercice({ entrepriseId, annee, userId = nu
     action: 'CLOTURE_EXERCICE',
     tableName: 'ecritures',
     recordId: ecritureCloture.id,
-    description: `Clôture de l'exercice ${annee} : ${estBenefice ? 'bénéfice' : 'perte'} de ${Math.abs(resultatNet).toLocaleString('fr-FR')} FCFA, résultat reporté en ${compteResultatNumero}`,
+    description: `Clôture de l'exercice ${annee} : ${estBenefice ? 'bénéfice' : 'perte'} de ${Math.abs(resultatNet).toLocaleString('fr-FR')} XOF, résultat reporté en ${compteResultatNumero}`,
     nouvelleValeur: JSON.stringify({
       annee,
       resultatNet,

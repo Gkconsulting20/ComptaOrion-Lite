@@ -11,7 +11,8 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => 
 }[char]));
 
 function formatAmount(value, currency) {
-  return `${Number(value || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} ${currency}`;
+  const label = ['FCFA', 'CFA'].includes(String(currency || '').trim().toUpperCase()) ? 'XOF' : (currency || 'XOF');
+  return `${Number(value || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} ${label}`;
 }
 
 export default function FinancialStatements({ settings, t }) {

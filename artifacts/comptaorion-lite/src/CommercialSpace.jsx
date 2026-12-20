@@ -33,9 +33,10 @@ function formatMoney(value, currency = 'XOF') {
   const amount = Number(value);
   if (!Number.isFinite(amount)) return '—';
   try {
-    return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(amount) + ` ${currency || 'XOF'}`;
+    const label = ['FCFA', 'CFA'].includes(String(currency || '').trim().toUpperCase()) ? 'XOF' : (currency || 'XOF');
+    return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(amount) + ` ${label}`;
   } catch {
-    return `${Math.round(amount).toLocaleString('fr-FR')} ${currency || 'XOF'}`;
+    return `${Math.round(amount).toLocaleString('fr-FR')} ${['FCFA', 'CFA'].includes(String(currency || '').trim().toUpperCase()) ? 'XOF' : (currency || 'XOF')}`;
   }
 }
 

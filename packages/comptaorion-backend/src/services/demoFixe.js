@@ -46,6 +46,7 @@ const ENTREPRISE_CANONIQUE = {
   debutAnneeFiscale: '2025-01-01',
   finAnneeFiscale: '2025-12-31',
   devise: 'XOF',
+  symboleDevise: 'XOF',
   actif: true,
   isDemo: true,
 };
@@ -69,11 +70,13 @@ export async function loadFixedDemo(executor = db) {
   const [entreprise] = await executor.select().from(entreprises)
     .where(eq(entreprises.id, entrepriseId)).limit(1);
   if (!entreprise || !entreprise.isDemo) return null;
-  const [demoUser] = await executor.select().from(users)
-    .where(and(eq(users.entrepriseId, entrepriseId), eq(users.email, entreprise.email))).limit(1);
+  const [[demoUser], [kofiUser]] = await Promise.all([
+    executor.select().from(users)
+      .where(and(eq(users.entrepriseId, entrepriseId), eq(users.email, entreprise.email))).limit(1),
+    executor.select().from(users)
+      .where(and(eq(users.entrepriseId, entrepriseId), eq(users.email, kofiEmailFor(entrepriseId)))).limit(1),
+  ]);
   if (!demoUser) return null;
-  const [kofiUser] = await executor.select().from(users)
-    .where(and(eq(users.entrepriseId, entrepriseId), eq(users.email, kofiEmailFor(entrepriseId)))).limit(1);
   return { entreprise, demoUser, kofiUser: kofiUser || null };
 }
 
@@ -121,7 +124,7 @@ export async function serveFixedDemo({ ipAddress, userAgent, executor = db } = {
       trialEndsAt: null,
       isDemo: true,
     },
-    entreprise,
+    entreprise: { ...entreprise, devise: 'XOF', symboleDevise: 'XOF' },
     token,
     refreshToken,
     isDemo: true,

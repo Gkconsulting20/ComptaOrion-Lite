@@ -15,18 +15,19 @@ router.get('/', async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
     const offset = (page - 1) * limit;
 
-    const produitsList = await db
+    const [produitsList, [{ count }]] = await Promise.all([
+      db
       .select()
       .from(produits)
       .where(eq(produits.entrepriseId, req.entrepriseId))
       .orderBy(desc(produits.createdAt))
       .limit(limit)
-      .offset(offset);
-
-    const [{ count }] = await db
+        .offset(offset),
+      db
       .select({ count: sql`COUNT(*)::int` })
       .from(produits)
-      .where(eq(produits.entrepriseId, req.entrepriseId));
+        .where(eq(produits.entrepriseId, req.entrepriseId)),
+    ]);
 
     res.json({
       success: true,

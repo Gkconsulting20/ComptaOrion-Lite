@@ -27,7 +27,7 @@ test('mois payants : la durée moins les mois gratuits, jamais négatif', () => 
 });
 
 test('montant payant : prix mensuel × mois payants', () => {
-  // Plan Lite Standard, 2 500 FCFA/mois (prix de lancement proposé).
+  // Plan Lite Standard, 2 500 XOF/mois (prix de lancement proposé).
   assert.equal(montantPayant(2500, 12), 25000);
   assert.equal(montantPayant(2500, 6), 10000);
   assert.equal(montantPayant(2500, 2), 0);
@@ -47,7 +47,7 @@ test('commission de 10 % calculée sur le montant payé uniquement', () => {
   assert.equal(commissionSur(0), 0);
 });
 
-test('calcul complet : 12 mois à 2 500 FCFA/mois', () => {
+test('calcul complet : 12 mois à 2 500 XOF/mois', () => {
   assert.deepEqual(calculerOffreAbonnement({ prixMensuel: 2500, dureeEnMois: 12, dateDebut: '2026-11-20' }), {
     moisGratuits: 2,
     moisPayants: 10,
@@ -137,7 +137,7 @@ test('création admin : abonnement de 12 mois, vente et commission sur les mois 
   assert.equal(db.updates[0].statut, 'actif');
 });
 
-test('création admin : durée de 2 mois, vente à 0 FCFA', async () => {
+test('création admin : durée de 2 mois, vente à 0 XOF', async () => {
   const db = stubDb({ client: clientBase, plan: planBase, commercial: commercialBase });
   const { offre, commission } = await creerAbonnementPayant(db, {
     entrepriseId: 42,

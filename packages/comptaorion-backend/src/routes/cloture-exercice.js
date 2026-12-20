@@ -165,8 +165,8 @@ router.get('/cloture-exercice/preview', async (req, res) => {
       compteResultat: accountCode(settings, resultatNet >= 0 ? 'resultatBenefice' : 'resultatPerte'),
       comptesBilan: comptesBilan.sort((a, b) => a.numero.localeCompare(b.numero)),
       message: resultatNet >= 0 
-        ? `Bénéfice de ${resultatNet.toLocaleString('fr-FR')} FCFA à reporter sur le compte ${accountCode(settings, 'resultatBenefice')}`
-        : `Perte de ${Math.abs(resultatNet).toLocaleString('fr-FR')} FCFA à reporter sur le compte ${accountCode(settings, 'resultatPerte')}`
+        ? `Bénéfice de ${resultatNet.toLocaleString('fr-FR')} XOF à reporter sur le compte ${accountCode(settings, 'resultatBenefice')}`
+        : `Perte de ${Math.abs(resultatNet).toLocaleString('fr-FR')} XOF à reporter sur le compte ${accountCode(settings, 'resultatPerte')}`
     });
   } catch (error) {
     console.error('Erreur preview clôture:', error);

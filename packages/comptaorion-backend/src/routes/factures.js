@@ -52,7 +52,8 @@ router.get('/', async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
     const offset = (page - 1) * limit;
 
-    const facturesList = await db
+    const [facturesList, [{ count }]] = await Promise.all([
+      db
       .select({
         facture: factures,
         client: {
@@ -67,12 +68,12 @@ router.get('/', async (req, res) => {
       .where(eq(factures.entrepriseId, req.entrepriseId))
       .orderBy(desc(factures.createdAt))
       .limit(limit)
-      .offset(offset);
-
-    const [{ count }] = await db
+        .offset(offset),
+      db
       .select({ count: sql`COUNT(*)::int` })
       .from(factures)
-      .where(eq(factures.entrepriseId, req.entrepriseId));
+        .where(eq(factures.entrepriseId, req.entrepriseId)),
+    ]);
 
     res.json({
       success: true,
@@ -101,12 +102,13 @@ router.get('/lite-day', async (req, res) => {
   }
 
   try {
-    const [company] = await db
-      .select({ tauxTva: entreprises.tauxTva })
-      .from(entreprises)
-      .where(eq(entreprises.id, req.entrepriseId))
-      .limit(1);
-    const [sales] = await db
+    const [[company], [sales], [payments]] = await Promise.all([
+      db
+        .select({ tauxTva: entreprises.tauxTva })
+        .from(entreprises)
+        .where(eq(entreprises.id, req.entrepriseId))
+        .limit(1),
+      db
       .select({
         total: sql`COALESCE(SUM(${factures.totalTTC}), 0)`,
         count: sql`COUNT(*)::int`,
@@ -116,9 +118,8 @@ router.get('/lite-day', async (req, res) => {
         eq(factures.entrepriseId, req.entrepriseId),
         eq(factures.dateFacture, date),
         sql`${factures.statut} <> 'annulee'`
-      ));
-
-    const [payments] = await db
+      )),
+      db
       .select({
         total: sql`COALESCE(SUM(${paiements.montant}), 0)`,
         count: sql`COUNT(*)::int`,
@@ -127,7 +128,8 @@ router.get('/lite-day', async (req, res) => {
       .where(and(
         eq(paiements.entrepriseId, req.entrepriseId),
         eq(paiements.datePaiement, date)
-      ));
+      )),
+    ]);
 
     return res.json({
       success: true,
@@ -587,7 +589,7 @@ router.post('/:id/paiement', async (req, res) => {
       const montantPaiement = Math.round(montantValide * 100) / 100;
       const soldeRestant = Number(factureData.soldeRestant || 0);
       if (montantPaiement > soldeRestant + 0.01) {
-        throw Object.assign(new Error(`Le montant du paiement ne peut pas dépasser le solde restant (${soldeRestant} FCFA)`), { status: 400 });
+        throw Object.assign(new Error(`Le montant du paiement ne peut pas dépasser le solde restant (${soldeRestant} XOF)`), { status: 400 });
       }
 
       const jour = datePaiement || new Date().toISOString().slice(0, 10);

@@ -167,7 +167,7 @@ La politique de traitement/rétention de Groq reste applicable :
 
 Relire et corriger le total TTC, la description, la date, la référence et la
 devise. Les valeurs incertaines restent vides. La devise doit correspondre à la
-devise comptable de l'entreprise (FCFA/XOF sont équivalents ici); aucune conversion
+devise comptable de l'entreprise (XOF/XOF sont équivalents ici); aucune conversion
 automatique. Cocher ensuite la confirmation et enregistrer. Le résultat est une
 **dépense en attente**, pas une vente, un paiement client ni une facture fournisseur
 avec ses lignes. Aucun fichier, brouillon ou octet d'image n'est stocké dans
@@ -214,7 +214,7 @@ réelles et ne remplacent pas ces vérifications avec la base et la clé configu
 
 Avec les secrets de **développement Lite** configurés et le bundle construit
 par `pnpm run check:cloudflare`, fournir une image PNG synthétique contenant
-« Reçu achat, Transport, Total TTC 5000 FCFA, Date 2026-10-16 » :
+« Reçu achat, Transport, Total TTC 5000 XOF, Date 2026-10-16 » :
 
 ```sh
 node scripts/check-ai-worker.mjs generated-artifacts/recu-test.png

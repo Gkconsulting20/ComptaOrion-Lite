@@ -76,7 +76,7 @@ test('les champs incertains restent vides; la confirmation exige des valeurs val
     montant: null, dateDepense: null, description: '', reference: '', fournisseur: '', devise: '',
   });
   assert.throws(() => validateConfirmedDraft({ description: 'Transport', montant: Infinity, dateDepense: '2026-10-16' }), e => e.status === 400);
-  assert.equal(validateConfirmedDraft({ description: 'Transport', montant: 123, dateDepense: '2026-10-16', devise: 'FCFA' }).montant, 123);
+  assert.equal(validateConfirmedDraft({ description: 'Transport', montant: 123, dateDepense: '2026-10-16', devise: 'XOF' }).montant, 123);
 });
 test('le brouillon signé est lié à l’entreprise et à l’utilisateur; altérations interdites', () => {
   const hash = validatePhoto(image);
@@ -96,7 +96,7 @@ test('la photo est transmise uniquement dans le message utilisateur, sans identi
   const options = { key: fixtureKey, fetcher: async (url, init) => {
     calls.push({ url, body: init.body && JSON.parse(init.body) });
     return url.endsWith('/models') ? Response.json({ data: [{ id: GROQ_MODEL, active: true }] })
-      : Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ description: 'Transport', montant: 5000, dateDepense: '2026-10-16', devise: 'FCFA', reference: 'R1', warnings: [] }) } }] });
+      : Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ description: 'Transport', montant: 5000, dateDepense: '2026-10-16', devise: 'XOF', reference: 'R1', warnings: [] }) } }] });
   } };
   const result = await extractPhotoDraft(image, options);
   assert.equal(result.draft.montant, 5000);

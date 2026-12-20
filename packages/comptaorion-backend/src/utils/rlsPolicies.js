@@ -121,12 +121,13 @@ export async function checkRLSStatus() {
 }
 
 export function createTenantMiddleware() {
-  return async (req, res, next) => {
-    if (req.entrepriseId) {
-      await setCurrentTenant(req.entrepriseId);
-    }
-    next();
-  };
+  // Latence (20 déc. 2026) : l'ancien middleware exécutait
+  // set_config(..., true) sur une connexion du pool à CHAQUE requête.
+  // Hors transaction, ce réglage local n'a aucun effet sur les requêtes
+  // suivantes, souvent servies par une autre connexion : il ajoutait
+  // seulement un aller-retour base de données. L'isolation réelle reste
+  // assurée par les filtres entrepriseId des routes et des services.
+  return (_req, _res, next) => next();
 }
 
 export default {

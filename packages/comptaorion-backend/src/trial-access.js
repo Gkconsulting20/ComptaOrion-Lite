@@ -4,6 +4,13 @@ import { saasClients } from './schema.js';
 
 export const TRIAL_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const OWNER_EMAIL = (process.env.SAAS_PLATFORM_OWNER_EMAIL || 'admin@orionexa.net').trim().toLowerCase();
+// Latence (20 déc. 2026) : ce contrôle coûtait une requête base avant
+// chaque appel API. En Worker seulement, un accès autorisé est gardé
+// 30 secondes dans l'isolate, sans dépasser la fin d'essai. Un refus
+// n'est jamais mis en cache ; une suspension prend donc effet au plus
+// tard 30 secondes après, dans l'isolate concerné.
+const ACCESS_CACHE_TTL_MS = 30_000;
+const accessCache = new Map();
 
 export function getTrialEnd(dateInscription) {
   const start = new Date(dateInscription);
@@ -32,7 +39,17 @@ export async function getSaasAccess(entrepriseId, user = {}, now = new Date()) {
     return { allowed: true, status: 'platform-owner', trialEndsAt: null };
   }
 
-  let [client] = await db.select().from(saasClients)
+  const cacheKey = Number(entrepriseId);
+  if (process.env.CLOUDFLARE_WORKER === 'true') {
+    const cached = accessCache.get(cacheKey);
+    if (cached && cached.expiresAt > now.getTime()) return cached.access;
+    if (cached) accessCache.delete(cacheKey);
+  }
+
+  let [client] = await db.select({
+      statut: saasClients.statut,
+      dateInscription: saasClients.dateInscription,
+    }).from(saasClients)
     .where(eq(saasClients.entrepriseId, Number(entrepriseId)))
     .limit(1);
 
@@ -44,12 +61,23 @@ export async function getSaasAccess(entrepriseId, user = {}, now = new Date()) {
       statut: 'trial',
       source: 'legacy',
     }).onConflictDoNothing();
-    [client] = await db.select().from(saasClients)
+    [client] = await db.select({
+        statut: saasClients.statut,
+        dateInscription: saasClients.dateInscription,
+      }).from(saasClients)
       .where(eq(saasClients.entrepriseId, Number(entrepriseId)))
       .limit(1);
   }
 
-  return evaluateSaasAccess(client, now);
+  const access = evaluateSaasAccess(client, now);
+  if (process.env.CLOUDFLARE_WORKER === 'true' && access.allowed) {
+    const trialEnd = access.trialEndsAt ? Date.parse(access.trialEndsAt) : Infinity;
+    accessCache.set(cacheKey, {
+      access,
+      expiresAt: Math.min(now.getTime() + ACCESS_CACHE_TTL_MS, trialEnd),
+    });
+  }
+  return access;
 }
 
 export async function trialAccessMiddleware(req, res, next) {

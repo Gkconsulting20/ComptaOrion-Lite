@@ -85,7 +85,7 @@ test('l’analyse répétée d’une photo déjà confirmée ne contacte pas le 
   });
 });
 test('un brouillon étranger ou une devise différente ne peut pas créer de dépense', async () => {
-  await withApi([[{ devise: 'FCFA' }]], async (request, queries) => {
+  await withApi([[{ devise: 'XOF' }]], async (request, queries) => {
     const draft = { description: 'Test', montant: 5000, dateDepense: '2026-10-16', reference: 'R1', devise: 'EUR' };
     const badToken = signDraft('a'.repeat(64), 10, 7);
     assert.equal((await request('/confirm', { confirmed: true, draftToken: badToken, draft })).status, 403);

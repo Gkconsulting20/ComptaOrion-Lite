@@ -112,7 +112,7 @@ export default function AiAssistant({ t, settings, notify, reload, setPage }) {
         <label>{t('Mode de paiement', 'Payment method')}<select value={draft.modePaiement} onChange={e => edit({ modePaiement: e.target.value })}><option value="especes">{t('Espèces', 'Cash')}</option><option value="banque">{t('Banque / virement', 'Bank / transfer')}</option></select></label>
         <div className="form-split">
           <label>{t('Référence', 'Reference')}<input value={draft.reference} onChange={e => edit({ reference: e.target.value })} /></label>
-          <label>{t('Devise', 'Currency')}<input required placeholder={t('Ex. FCFA, EUR', 'E.g. XOF, EUR')} value={draft.devise} onChange={e => edit({ devise: e.target.value })} /></label>
+          <label>{t('Devise', 'Currency')}<input required placeholder={t('Ex. XOF, EUR', 'E.g. XOF, EUR')} value={draft.devise} onChange={e => edit({ devise: e.target.value })} /></label>
         </div>
         <label className="ai-check"><input type="checkbox" checked={confirmed} disabled={result.duplicate} onChange={e => setConfirmed(e.target.checked)} /><span>{t('Je confirme avoir relu ces informations et je souhaite créer cette dépense.', 'I confirm I reviewed this information and want to create this expense.')}</span></label>
         <p className="muted">{t('Les correspondances sont vérifiées à nouveau lors de l’enregistrement, y compris après une correction.', 'Matches are checked again when saving, including after edits.')}</p>

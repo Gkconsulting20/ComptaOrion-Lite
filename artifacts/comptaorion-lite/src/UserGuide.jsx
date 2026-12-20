@@ -23,7 +23,7 @@ const plans = [
   {
     nom: 'Services',
     prix: '2 500',
-    devise: 'FCFA / mois',
+    devise: 'XOF / mois',
     description: 'Pour démarrer seul ou en petite équipe.',
     points: [
       '3 utilisateurs',
@@ -34,7 +34,7 @@ const plans = [
   {
     nom: 'Équipe',
     prix: '10 000',
-    devise: 'FCFA / mois',
+    devise: 'XOF / mois',
     description: 'Pour les équipes qui grandissent.',
     points: [
       '10 utilisateurs',
@@ -66,7 +66,7 @@ export default function UserGuide() {
         <div className="guide-callout">
           <strong>Essai gratuit de 30 jours, puis 2 mois offerts</strong>
           <span>L’essai de 30 jours démarre le jour où vous vérifiez votre adresse e-mail. Si vous vous abonnez après l’essai, les 2 premiers mois de l’abonnement sont offerts : la facturation commence au 3e mois.</span>
-          <a href="#forfaits">Voir les forfaits : Services 2 500 FCFA/mois · Équipe 10 000 FCFA/mois</a>
+          <a href="#forfaits">Voir les forfaits : Services 2 500 XOF/mois · Équipe 10 000 XOF/mois</a>
         </div>
       </section>
 
@@ -91,7 +91,7 @@ export default function UserGuide() {
         <section className="guide-section" id="forfaits">
           <div>
             <h2>Nos forfaits</h2>
-            <p>Deux forfaits mensuels, en FCFA. Essai gratuit de 30 jours à partir de la vérification de votre adresse e-mail, puis 2 mois offerts sur l’abonnement : la facturation commence au 3e mois.</p>
+            <p>Deux forfaits mensuels, en XOF. Essai gratuit de 30 jours à partir de la vérification de votre adresse e-mail, puis 2 mois offerts sur l’abonnement : la facturation commence au 3e mois.</p>
             <div className="guide-plans">
               {plans.map((plan) => (
                 <article className="guide-plan" key={plan.nom}>

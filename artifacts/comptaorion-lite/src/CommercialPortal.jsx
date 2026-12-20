@@ -11,7 +11,7 @@ function unwrap(value) {
 
 function money(value) {
   const number = Number(value);
-  return Number.isFinite(number) ? `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(number)} FCFA` : '—';
+  return Number.isFinite(number) ? `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(number)} XOF` : '—';
 }
 
 function date(value) {
@@ -174,7 +174,7 @@ export default function CommercialPortal() {
   const reportQuery = () => {
     const rows = reportSales;
     const csv = [
-      ['Date', 'Client', 'Vente (FCFA)', 'Commission (FCFA)', 'État de la commission', 'État de la vente'],
+      ['Date', 'Client', 'Vente (XOF)', 'Commission (XOF)', 'État de la commission', 'État de la vente'],
       ...rows.map((row) => [row.dateVente || '', row.clientNom || '', row.montantVente ?? '', row.commission ?? '', row.etatCommission || '', row.statut || '']),
     ].map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(';')).join('\n');
     const link = document.createElement('a');
@@ -296,12 +296,12 @@ function SellPage({ codeCourt, referralLink, onCopyCode, onCopyLink, onOpenDemo 
     <section className="cp-sell-grid" aria-label="Forfaits ComptaOrion Lite" data-testid="commercial-sell-plans">
       <article className="cp-sell-plan" data-testid="commercial-plan-services">
         <span className="cp-eyebrow">Forfait Services</span>
-        <p className="cp-sell-price"><strong>2 500</strong> <span>FCFA / mois</span></p>
+        <p className="cp-sell-price"><strong>2 500</strong> <span>XOF / mois</span></p>
         <p>Pour démarrer seul ou en petite équipe : 3 utilisateurs, 3 Go de stockage, toutes les fonctionnalités de Lite.</p>
       </article>
       <article className="cp-sell-plan" data-testid="commercial-plan-equipe">
         <span className="cp-eyebrow">Forfait Équipe</span>
-        <p className="cp-sell-price"><strong>10 000</strong> <span>FCFA / mois</span></p>
+        <p className="cp-sell-price"><strong>10 000</strong> <span>XOF / mois</span></p>
         <p>Pour les équipes qui grandissent : 10 utilisateurs, 10 Go de stockage, toutes les fonctionnalités de Lite, assistance prioritaire.</p>
       </article>
       <article className="cp-sell-plan cp-sell-offer" data-testid="commercial-sell-offer">
@@ -344,7 +344,7 @@ function SellPage({ codeCourt, referralLink, onCopyCode, onCopyLink, onOpenDemo 
           <li>Pas d’achat-revente, pas de stock, pas d’inventaire.</li>
           <li>Pas de circuit d’approbation des dépenses ni de remboursement différé : la dépense est payée immédiatement.</li>
           <li>Pas de clôture d’exercice présentée comme un bouton du quotidien.</li>
-          <li>Aucun prix autre que Services 2 500 FCFA/mois et Équipe 10 000 FCFA/mois, aucune remise de votre initiative.</li>
+          <li>Aucun prix autre que Services 2 500 XOF/mois et Équipe 10 000 XOF/mois, aucune remise de votre initiative.</li>
         </ul>
         <h3>Comment vendre, pas à pas</h3>
         <ol>

@@ -10,7 +10,7 @@ const today = () => {
 const monthStart = () => `${today().slice(0, 8)}01`;
 const responseData = (response) => response?.data?.data ?? response?.data ?? [];
 const amountValue = (value, currency, language) =>
-  `${Math.round(Number(value) || 0).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB')} ${currency || 'FCFA'}`;
+  `${Math.round(Number(value) || 0).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-GB')} ${currency || 'XOF'}`;
 const dateLabel = (value, language) => {
   if (!value) return '—';
   const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
@@ -36,7 +36,7 @@ function EmptyHistory({ t }) {
 
 export default function BankReconciliationPage({ t = (fr) => fr, settings = {}, onChanged }) {
   const language = settings.language || 'fr';
-  const currency = settings.currency || 'FCFA';
+  const currency = settings.currency || 'XOF';
   const [accounts, setAccounts] = useState([]);
   const [history, setHistory] = useState([]);
   const [accountsLoading, setAccountsLoading] = useState(true);

@@ -11,18 +11,23 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 const databaseScope = new AsyncLocalStorage();
 let nodeDatabase;
 
-export function createDatabaseContext(connectionString, { worker = false } = {}) {
+export function createDatabaseContext(connectionString, { worker = false, hyperdrive = false } = {}) {
   if (!connectionString) {
     throw new Error('DATABASE_URL must be set for the independent Lite database.');
   }
-  const isNeon = connectionString.includes('neon.tech') && !worker;
+  const isNeon = !hyperdrive && connectionString.includes('neon.tech');
   const isProduction = process.env.NODE_ENV === 'production';
   let pool;
   let db;
 
   if (isNeon) {
-  neonConfig.webSocketConstructor = ws;
-  neonConfig.pipelineConnect = false;
+  // Latence (20 déc. 2026) : en Worker, Lite passait par pg en TCP/TLS
+  // neuf à chaque requête (API authentifiée mesurée 2,0 à 3,4 s).
+  // Le pilote Neon WebSocket, déjà utilisé par ComptaOrion en Worker,
+  // évite cette poignée de main TCP complète. Le pool reste strictement
+  // par requête : aucune connexion n'est réutilisée entre requêtes.
+  neonConfig.webSocketConstructor = worker ? globalThis.WebSocket : ws;
+  neonConfig.pipelineConnect = worker;
   neonConfig.useSecureWebSocket = true;
   
   function getPooledConnectionString(url) {
@@ -41,7 +46,7 @@ export function createDatabaseContext(connectionString, { worker = false } = {})
   pool = new NeonPool({ 
     connectionString,
     max: 5,
-    min: 1,
+    min: worker ? 0 : 1,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 15000,
     allowExitOnIdle: false
@@ -55,7 +60,7 @@ export function createDatabaseContext(connectionString, { worker = false } = {})
   } else {
   pool = new pg.Pool({ 
     connectionString,
-    max: worker ? 3 : 10,
+    max: worker ? 5 : 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
     ssl: worker ? { rejectUnauthorized: true } : (isProduction ? { rejectUnauthorized: false } : false)

@@ -77,8 +77,8 @@ router.post('/confirm', async (req, res) => {
     const [company] = await db.select({ devise: entreprises.devise }).from(entreprises).where(eq(entreprises.id, req.entrepriseId)).limit(1);
     if (!company) throw new AiError('Entreprise introuvable.', 404);
     const currency = value => ['XOF', 'CFA', 'FCFA'].includes(value.toUpperCase()) ? 'XOF' : value.toUpperCase();
-    if (currency(draft.devise) !== currency(company.devise || 'FCFA')) {
-      throw new AiError(`La pièce doit être exprimée dans la devise comptable ${company.devise || 'FCFA'}. Aucune conversion automatique.`, 400);
+    if (currency(draft.devise) !== currency(company.devise || 'XOF')) {
+      throw new AiError(`La pièce doit être exprimée dans la devise comptable ${currency(company.devise || 'XOF')}. Aucune conversion automatique.`, 400);
     }
     await ensureIdempotencyTable();
     // Server-owned key is stable for the image across users, reloads and retries.

@@ -360,7 +360,7 @@ export async function createExpense(req, res) {
       action: 'CREATE',
       tableName: 'depenses',
       recordId: depense[0].id,
-      description: `Dépense créée: ${description} (${montant} FCFA)`,
+      description: `Dépense créée: ${description} (${montant} XOF)`,
       ipAddress
     });
 

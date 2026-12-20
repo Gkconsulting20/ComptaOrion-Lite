@@ -29,7 +29,7 @@ export default {
   async scheduled(_event, env, executionContext) {
     let database;
     try {
-      database = createDatabaseContext(env.DATABASE_URL, { worker: true });
+      database = createDatabaseContext(env.HYPERDRIVE?.connectionString || env.DATABASE_URL, { worker: true, hyperdrive: Boolean(env.HYPERDRIVE?.connectionString) });
       const result = await runWithDatabaseContext(database, async () => {
         const { getPlatformParams, purgeExpiredTrials } = await import('./services/trialLifecycle.js');
         const params = await getPlatformParams();
@@ -68,7 +68,7 @@ export default {
     let database;
     try {
       const server = await getServer();
-      database = createDatabaseContext(env.DATABASE_URL, { worker: true });
+      database = createDatabaseContext(env.HYPERDRIVE?.connectionString || env.DATABASE_URL, { worker: true, hyperdrive: Boolean(env.HYPERDRIVE?.connectionString) });
       return await runWithDatabaseContext(database, () =>
         server.fetch(request, env, executionContext));
     } catch {

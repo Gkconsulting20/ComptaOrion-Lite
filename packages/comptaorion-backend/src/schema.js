@@ -33,8 +33,8 @@ export const entreprises = pgTable('entreprises', {
   email: varchar('email', { length: 255 }),
   
   // Paramètres financiers et comptables
-  devise: varchar('devise', { length: 10 }).default('FCFA'), // FCFA, EUR, USD, GBP, CAD, etc.
-  symboleDevise: varchar('symbole_devise', { length: 10 }).default('FCFA'),
+  devise: varchar('devise', { length: 10 }).default('XOF'), // XOF, EUR, USD, GBP, CAD, etc.
+  symboleDevise: varchar('symbole_devise', { length: 10 }).default('XOF'),
   tauxTva: decimal('taux_tva', { precision: 5, scale: 2 }).default('18.00'),
   systemeComptable: systemeComptableEnum('systeme_comptable').default('SYSCOHADA'), // SYSCOHADA, IFRS, PCG
   
@@ -1318,7 +1318,7 @@ export const plansAbonnement = pgTable('plans_abonnement', {
   id: serial('id').primaryKey(),
   nom: varchar('nom', { length: 255 }).notNull(), // Gratuit, Pro, Entreprise
   prix: decimal('prix', { precision: 10, scale: 2 }).notNull(),
-  devise: varchar('devise', { length: 10 }).default('EUR'),
+  devise: varchar('devise', { length: 10 }).default('XOF'),
   periode: varchar('periode', { length: 50 }).default('mensuel'), // mensuel, annuel
   limiteUtilisateurs: integer('limite_utilisateurs').default(5),
   limiteEntreprises: integer('limite_entreprises').default(1),
@@ -1364,7 +1364,7 @@ export const facturesAbonnement = pgTable('factures_abonnement', {
   abonnementId: integer('abonnement_id').references(() => abonnements.id).notNull(),
   numerofacture: varchar('numero_facture', { length: 100 }).unique(),
   montant: decimal('montant', { precision: 10, scale: 2 }).notNull(),
-  devise: varchar('devise', { length: 10 }).default('EUR'),
+  devise: varchar('devise', { length: 10 }).default('XOF'),
   dateFacture: date('date_facture').notNull(),
   datePaiement: date('date_paiement'),
   statut: varchar('statut', { length: 50 }).default('en_attente'), // en_attente, payee, echouee
@@ -1706,7 +1706,7 @@ export const produitPrix = pgTable('produit_prix', {
   dateExpiration: date('date_expiration'),
   
   // Devise
-  devise: varchar('devise', { length: 10 }).default('FCFA'),
+  devise: varchar('devise', { length: 10 }).default('XOF'),
   
   // Statut
   actif: boolean('actif').default(true),
@@ -1803,7 +1803,7 @@ export const devises = pgTable('devises', {
   id: serial('id').primaryKey(),
   code: varchar('code', { length: 10 }).notNull().unique(), // EUR, USD, XOF, etc.
   nom: varchar('nom', { length: 100 }).notNull(), // Euro, Dollar US, Franc CFA, etc.
-  symbole: varchar('symbole', { length: 10 }).notNull(), // €, $, FCFA, etc.
+  symbole: varchar('symbole', { length: 10 }).notNull(), // €, $, XOF, etc.
   decimales: integer('decimales').default(2),
   actif: boolean('actif').default(true),
   createdAt: timestamp('created_at').defaultNow(),

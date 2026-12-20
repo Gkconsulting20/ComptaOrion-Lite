@@ -36,32 +36,37 @@ export function assemblerTableauBord({ clientsList, facturesList, produitsList, 
 
 // Totaux légers du jour — mêmes 3 lectures que GET /factures/lite-day.
 async function chargerJour(entrepriseId, date) {
-  const [company] = await db
-    .select({ tauxTva: entreprises.tauxTva })
-    .from(entreprises)
-    .where(eq(entreprises.id, entrepriseId))
-    .limit(1);
-  const [sales] = await db
-    .select({
-      total: sql`COALESCE(SUM(${factures.totalTTC}), 0)`,
-      count: sql`COUNT(*)::int`,
-    })
-    .from(factures)
-    .where(and(
-      eq(factures.entrepriseId, entrepriseId),
-      eq(factures.dateFacture, date),
-      sql`${factures.statut} <> 'annulee'`,
-    ));
-  const [payments] = await db
-    .select({
-      total: sql`COALESCE(SUM(${paiements.montant}), 0)`,
-      count: sql`COUNT(*)::int`,
-    })
-    .from(paiements)
-    .where(and(
-      eq(paiements.entrepriseId, entrepriseId),
-      eq(paiements.datePaiement, date),
-    ));
+  // Latence (20 déc. 2026) : ces trois lectures indépendantes étaient
+  // séquentielles. Elles partent maintenant ensemble sur le pool de la
+  // requête, comme les autres lectures du tableau de bord.
+  const [[company], [sales], [payments]] = await Promise.all([
+    db
+      .select({ tauxTva: entreprises.tauxTva })
+      .from(entreprises)
+      .where(eq(entreprises.id, entrepriseId))
+      .limit(1),
+    db
+      .select({
+        total: sql`COALESCE(SUM(${factures.totalTTC}), 0)`,
+        count: sql`COUNT(*)::int`,
+      })
+      .from(factures)
+      .where(and(
+        eq(factures.entrepriseId, entrepriseId),
+        eq(factures.dateFacture, date),
+        sql`${factures.statut} <> 'annulee'`,
+      )),
+    db
+      .select({
+        total: sql`COALESCE(SUM(${paiements.montant}), 0)`,
+        count: sql`COUNT(*)::int`,
+      })
+      .from(paiements)
+      .where(and(
+        eq(paiements.entrepriseId, entrepriseId),
+        eq(paiements.datePaiement, date),
+      )),
+  ]);
   return {
     date,
     ventes: Number(sales?.total || 0),

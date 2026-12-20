@@ -4,6 +4,7 @@ import { entreprises, users, parametresComptables } from '../schema.js';
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { logAudit, extractAuditInfo } from '../utils/auditLogger.js';
 import { TAUX_TVA_PAR_PAYS, normaliserTauxTva, tauxTvaParPays } from '../utils/tva.js';
+import { normalizeCurrency } from '../utils/currency.js';
 import {
   ACCOUNT_SETTING_DEFINITIONS,
   normalizeAccountingSettings,
@@ -15,8 +16,8 @@ const router = express.Router();
 // Liste des devises supportées avec symboles
 const DEVISES = [
   // Afrique
-  { code: 'XOF', nom: 'Franc CFA (BCEAO)', symbole: 'FCFA', pays: ['Bénin', 'Burkina Faso', 'Côte d\'Ivoire', 'Mali', 'Niger', 'Sénégal', 'Togo', 'Guinée-Bissau'] },
-  { code: 'XAF', nom: 'Franc CFA (BEAC)', symbole: 'FCFA', pays: ['Cameroun', 'Centrafrique', 'Congo', 'Gabon', 'Guinée équatoriale', 'Tchad'] },
+  { code: 'XOF', nom: 'Franc CFA (BCEAO)', symbole: 'XOF', pays: ['Bénin', 'Burkina Faso', 'Côte d\'Ivoire', 'Mali', 'Niger', 'Sénégal', 'Togo', 'Guinée-Bissau'] },
+  { code: 'XAF', nom: 'Franc CFA (BEAC)', symbole: 'XOF', pays: ['Cameroun', 'Centrafrique', 'Congo', 'Gabon', 'Guinée équatoriale', 'Tchad'] },
   { code: 'MAD', nom: 'Dirham marocain', symbole: 'DH', pays: ['Maroc'] },
   { code: 'TND', nom: 'Dinar tunisien', symbole: 'DT', pays: ['Tunisie'] },
   { code: 'DZD', nom: 'Dinar algérien', symbole: 'DA', pays: ['Algérie'] },
@@ -210,8 +211,8 @@ router.put('/entreprise', async (req, res) => {
     if (pays !== undefined) updateData.pays = pays;
     if (telephone !== undefined) updateData.telephone = telephone;
     if (email !== undefined) updateData.email = email;
-    if (devise !== undefined) updateData.devise = devise;
-    if (symboleDevise !== undefined) updateData.symboleDevise = symboleDevise;
+    if (devise !== undefined) updateData.devise = normalizeCurrency(devise);
+    if (symboleDevise !== undefined) updateData.symboleDevise = normalizeCurrency(symboleDevise);
     if (tauxTva !== undefined) updateData.tauxTva = normaliserTauxTva(tauxTva).toFixed(2);
     if (systemeComptable !== undefined) updateData.systemeComptable = systemeComptable;
     if (debutAnneeFiscale !== undefined) updateData.debutAnneeFiscale = debutAnneeFiscale;

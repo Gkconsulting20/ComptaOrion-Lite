@@ -10,7 +10,7 @@ process.env.JWT_REFRESH_SECRET ||= 'unit-test-refresh-fixture-not-for-production
 const { default: facturesRouter } = await import('../src/routes/factures.js');
 
 // Trésorerie vide malgré les encaissements (Lite) — exercice 2026,
-// entreprise test 13 : 1 781 800 FCFA encaissés, 0 ligne dans
+// entreprise test 13 : 1 781 800 XOF encaissés, 0 ligne dans
 // transactions_tresorerie. Causes : POST /factures/:id/paiement
 // n'écrivait que si un compteBancaireId était fourni, et
 // POST /factures/lite-sale (vente comptant) n'écrivait jamais.

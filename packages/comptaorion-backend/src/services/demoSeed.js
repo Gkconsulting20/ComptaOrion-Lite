@@ -32,7 +32,7 @@
 //   (collectée 673 200 − déductible 370 620 = 302 580 à payer) ;
 // - 2 rapprochements bancaires (30/06 et 31/12, écart 0) ;
 // - 2 écritures OD manuelles (provision 20 000 ; frais bancaires 8 500) ;
-// - CLÔTURE 2025 : résultat attendu +1 412 500 FCFA.
+// - CLÔTURE 2025 : résultat attendu +1 412 500 XOF.
 // - Ventes HT 3 740 000 ; achats HT 2 059 000.
 // - Opérations du JOUR (datées de `now`, régénérées à chaque reset) :
 //   2 factures clients payées (mobile_money + espèces), 1 note de
@@ -1179,6 +1179,7 @@ export async function createDemoEnterprise({ ipAddress, userAgent, countTowardLi
       debutAnneeFiscale: `${EXERCICE_YEAR}-01-01`,
       finAnneeFiscale: `${EXERCICE_YEAR}-12-31`,
       devise: 'XOF',
+      symboleDevise: 'XOF',
       actif: true,
       isDemo: true,
     }).returning();
