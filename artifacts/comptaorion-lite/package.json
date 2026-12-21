@@ -75,8 +75,11 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@tesseract.js-data/fra": "1.0.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
+    "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "7.0.0",
     "xlsx": "^0.18.5"
   }
 }

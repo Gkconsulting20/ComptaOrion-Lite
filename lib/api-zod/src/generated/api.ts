@@ -11,46 +11,62 @@ import * as zod from 'zod';
 export const GetAiStatusResponse = zod.object({
   "success": zod.boolean(),
   "data": zod.object({
-  "configured": zod.boolean(),
-  "model": zod.string(),
-  "license": zod.string()
+  "photoLocal": zod.boolean(),
+  "explanationConfigured": zod.boolean()
 })
 })
 
 
-export const preparePhotoBodyImageMax = 5592500;
+export const prepareLocalPhotoBodyHashRegExp = new RegExp('^[a-f0-9]{64}$');
+export const prepareLocalPhotoBodyDraftDescriptionMax = 500;
+
+export const prepareLocalPhotoBodyDraftMontantExclusiveMin = 0;
+export const prepareLocalPhotoBodyDraftMontantMax = 999999999999.99;
+
+export const prepareLocalPhotoBodyDraftReferenceMax = 120;
+
+export const prepareLocalPhotoBodyDraftFournisseurMax = 120;
+
+export const prepareLocalPhotoBodyDraftDeviseMax = 10;
 
 
 
-export const PreparePhotoBody = zod.object({
-  "image": zod.string().max(preparePhotoBodyImageMax).describe('JPEG/PNG/WebP base64 data URL, maximum decoded size 4 MiB; processed transiently, never saved'),
-  "consent": zod.literal(true)
+export const PrepareLocalPhotoBody = zod.object({
+  "hash": zod.string().regex(prepareLocalPhotoBodyHashRegExp).describe('SHA-256 fingerprint of the photo read locally; the image itself is never sent'),
+  "draft": zod.object({
+  "description": zod.string().max(prepareLocalPhotoBodyDraftDescriptionMax),
+  "montant": zod.number().gt(prepareLocalPhotoBodyDraftMontantExclusiveMin).max(prepareLocalPhotoBodyDraftMontantMax).nullable(),
+  "dateDepense": zod.string().nullable().describe('YYYY-MM-DD; must be valid and present at confirmation'),
+  "reference": zod.string().max(prepareLocalPhotoBodyDraftReferenceMax),
+  "fournisseur": zod.string().max(prepareLocalPhotoBodyDraftFournisseurMax).optional().describe('Optional visible business name read locally'),
+  "devise": zod.string().max(prepareLocalPhotoBodyDraftDeviseMax).describe('Must match company accounting currency at confirmation; no FX conversion')
+})
 })
 
-export const preparePhotoResponseDataDraftDescriptionMax = 500;
+export const prepareLocalPhotoResponseDataDraftDescriptionMax = 500;
 
-export const preparePhotoResponseDataDraftMontantExclusiveMin = 0;
-export const preparePhotoResponseDataDraftMontantMax = 999999999999.99;
+export const prepareLocalPhotoResponseDataDraftMontantExclusiveMin = 0;
+export const prepareLocalPhotoResponseDataDraftMontantMax = 999999999999.99;
 
-export const preparePhotoResponseDataDraftReferenceMax = 120;
+export const prepareLocalPhotoResponseDataDraftReferenceMax = 120;
 
-export const preparePhotoResponseDataDraftFournisseurMax = 120;
+export const prepareLocalPhotoResponseDataDraftFournisseurMax = 120;
 
-export const preparePhotoResponseDataDraftDeviseMax = 10;
+export const prepareLocalPhotoResponseDataDraftDeviseMax = 10;
 
 
 
-export const PreparePhotoResponse = zod.object({
+export const PrepareLocalPhotoResponse = zod.object({
   "success": zod.boolean(),
   "data": zod.object({
   "draftToken": zod.string(),
   "draft": zod.object({
-  "description": zod.string().max(preparePhotoResponseDataDraftDescriptionMax),
-  "montant": zod.number().gt(preparePhotoResponseDataDraftMontantExclusiveMin).max(preparePhotoResponseDataDraftMontantMax).nullable(),
+  "description": zod.string().max(prepareLocalPhotoResponseDataDraftDescriptionMax),
+  "montant": zod.number().gt(prepareLocalPhotoResponseDataDraftMontantExclusiveMin).max(prepareLocalPhotoResponseDataDraftMontantMax).nullable(),
   "dateDepense": zod.string().nullable().describe('YYYY-MM-DD; must be valid and present at confirmation'),
-  "reference": zod.string().max(preparePhotoResponseDataDraftReferenceMax),
-  "fournisseur": zod.string().max(preparePhotoResponseDataDraftFournisseurMax).optional().describe('Optional visible business name; no contact book is sent to Groq'),
-  "devise": zod.string().max(preparePhotoResponseDataDraftDeviseMax).describe('Must match company accounting currency at confirmation; no FX conversion')
+  "reference": zod.string().max(prepareLocalPhotoResponseDataDraftReferenceMax),
+  "fournisseur": zod.string().max(prepareLocalPhotoResponseDataDraftFournisseurMax).optional().describe('Optional visible business name read locally'),
+  "devise": zod.string().max(prepareLocalPhotoResponseDataDraftDeviseMax).describe('Must match company accounting currency at confirmation; no FX conversion')
 }),
   "warnings": zod.array(zod.string()),
   "duplicate": zod.boolean(),
@@ -89,7 +105,7 @@ export const ConfirmPhotoExpenseBody = zod.object({
   "montant": zod.number().gt(confirmPhotoExpenseBodyDraftMontantExclusiveMin).max(confirmPhotoExpenseBodyDraftMontantMax).nullable(),
   "dateDepense": zod.string().nullable().describe('YYYY-MM-DD; must be valid and present at confirmation'),
   "reference": zod.string().max(confirmPhotoExpenseBodyDraftReferenceMax),
-  "fournisseur": zod.string().max(confirmPhotoExpenseBodyDraftFournisseurMax).optional().describe('Optional visible business name; no contact book is sent to Groq'),
+  "fournisseur": zod.string().max(confirmPhotoExpenseBodyDraftFournisseurMax).optional().describe('Optional visible business name read locally'),
   "devise": zod.string().max(confirmPhotoExpenseBodyDraftDeviseMax).describe('Must match company accounting currency at confirmation; no FX conversion')
 }),
   "duplicateChoice": zod.enum(['', 'create-new']).optional().describe('Explicitly create a distinct purchase after reviewing matches; never merges or deletes'),
@@ -115,7 +131,7 @@ export const AnalyzeClientPaymentsParams = zod.object({
 export const analyzeClientPaymentsBodyExplainDefault = false;
 
 export const AnalyzeClientPaymentsBody = zod.object({
-  "explain": zod.boolean().default(analyzeClientPaymentsBodyExplainDefault).describe('Explicitly send anonymous ratios and counts to Groq for explanation')
+  "explain": zod.boolean().default(analyzeClientPaymentsBodyExplainDefault).describe('Explicitly request an explanation from anonymous ratios and counts')
 })
 
 export const analyzeClientPaymentsResponseDataScoreMin = 0;

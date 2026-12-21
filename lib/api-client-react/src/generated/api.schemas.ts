@@ -6,29 +6,9 @@
  * OpenAPI spec version: 0.1.0
  */
 export interface PaymentAnalysisInput {
-  /** Explicitly send anonymous ratios and counts to Groq for explanation */
+  /** Explicitly request an explanation from anonymous ratios and counts */
   explain?: boolean;
 }
-
-export interface PhotoPreparationInput {
-  /**
-     * JPEG/PNG/WebP base64 data URL, maximum decoded size 4 MiB; processed transiently, never saved
-     * @maxLength 5592500
-     */
-  image: string;
-  consent: true;
-}
-
-/**
- * Explicitly create a distinct purchase after reviewing matches; never merges or deletes
- */
-export type PhotoConfirmationInputDuplicateChoice = typeof PhotoConfirmationInputDuplicateChoice[keyof typeof PhotoConfirmationInputDuplicateChoice];
-
-
-export const PhotoConfirmationInputDuplicateChoice = {
-  '': '',
-  'create-new': 'create-new',
-} as const;
 
 export interface PhotoExpenseDraft {
   /** @maxLength 500 */
@@ -47,7 +27,7 @@ export interface PhotoExpenseDraft {
   /** @maxLength 120 */
   reference: string;
   /**
-     * Optional visible business name; no contact book is sent to Groq
+     * Optional visible business name read locally
      * @maxLength 120
      */
   fournisseur?: string;
@@ -57,6 +37,26 @@ export interface PhotoExpenseDraft {
      */
   devise: string;
 }
+
+export interface PhotoPreparationInput {
+  /**
+     * SHA-256 fingerprint of the photo read locally; the image itself is never sent
+     * @pattern ^[a-f0-9]{64}$
+     */
+  hash: string;
+  draft: PhotoExpenseDraft;
+}
+
+/**
+ * Explicitly create a distinct purchase after reviewing matches; never merges or deletes
+ */
+export type PhotoConfirmationInputDuplicateChoice = typeof PhotoConfirmationInputDuplicateChoice[keyof typeof PhotoConfirmationInputDuplicateChoice];
+
+
+export const PhotoConfirmationInputDuplicateChoice = {
+  '': '',
+  'create-new': 'create-new',
+} as const;
 
 export interface PhotoConfirmationInput {
   draftToken: string;
@@ -486,9 +486,8 @@ export type AiFailureResponse = {
 };
 
 export type GetAiStatus200Data = {
-  configured: boolean;
-  model: string;
-  license: string;
+  photoLocal: boolean;
+  explanationConfigured: boolean;
 };
 
 export type GetAiStatus200 = {
@@ -496,7 +495,7 @@ export type GetAiStatus200 = {
   data: GetAiStatus200Data;
 };
 
-export type PreparePhoto200Data = {
+export type PrepareLocalPhoto200Data = {
   draftToken: string;
   draft: PhotoExpenseDraft;
   warnings: string[];
@@ -506,9 +505,9 @@ export type PreparePhoto200Data = {
   reviewToken: string | null;
 };
 
-export type PreparePhoto200 = {
+export type PrepareLocalPhoto200 = {
   success: boolean;
-  data: PreparePhoto200Data;
+  data: PrepareLocalPhoto200Data;
 };
 
 export type ConfirmPhotoExpense200 = {

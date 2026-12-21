@@ -9,7 +9,8 @@ process.env.JWT_SECRET ||= 'unit-test-access-fixture-not-for-production';
 process.env.JWT_REFRESH_SECRET ||= 'unit-test-refresh-fixture-not-for-production';
 const { default: aiRouter } = await import('../src/routes/ai.js');
 const { idempotencyMiddleware } = await import('../src/middleware/idempotency.js');
-const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=';
+const hash = 'b'.repeat(64);
+const localDraft = { description: 'Achat chez ETS Test', montant: 118000, dateDepense: '2026-12-21', reference: 'FAC-2026-001', fournisseur: 'ETS Test', devise: 'FCFA' };
 const dialect = new PgDialect();
 
 async function withApi(rows, run) {
@@ -43,13 +44,26 @@ async function withApi(rows, run) {
   finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 }
 
-test('préparation sans consentement et confirmation non explicite ne lisent/écrivent aucune donnée', async () => {
+test('préparation locale : image refusée, empreinte invalide refusée, confirmation non explicite sans écriture', async () => {
   await withApi([], async (request, queries) => {
     const headers = { 'X-Idempotency-Key': 'untrusted-header-123' };
-    assert.equal((await request('/prepare-photo', { image, consent: false }, headers)).status, 400);
+    assert.equal((await request('/prepare-local-photo', { hash, draft: localDraft, image: 'data:image/png;base64,AAAA' }, headers)).status, 400);
+    assert.equal((await request('/prepare-local-photo', { hash: 'invalide', draft: localDraft }, headers)).status, 400);
     assert.equal((await request('/confirm', { confirmed: false }, headers)).status, 400);
-    assert.equal((await request('/prepare-photo', { image: 'https://internal.invalid', consent: true })).status, 400);
     assert.equal(queries.length, 0);
+  });
+});
+test('préparation locale : champs nettoyés, devise normalisée et jeton lié au compte', async () => {
+  await withApi([[], []], async (request, queries) => {
+    const response = await request('/prepare-local-photo', { hash, draft: localDraft });
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    assert.equal(data.duplicate, false);
+    assert.equal(data.draft.montant, 118000);
+    assert.equal(data.draft.devise, 'XOF');
+    assert.ok(data.draftToken);
+    assert.equal(queries.length, 2);
+    assert.ok(queries.every((query) => query.params.includes(9)));
   });
 });
 test('un client d’une autre entreprise est introuvable avant lecture de factures ou appel IA', async () => {
@@ -60,7 +74,7 @@ test('un client d’une autre entreprise est introuvable avant lecture de factur
     assert.deepEqual(queries[0].params, [55, 9]);
   });
 });
-test('client, factures et paiements sont tous filtrés par entreprise; le score seul ne dépend pas de Groq', async () => {
+test('client, factures et paiements sont tous filtrés par entreprise; le score seul ne dépend pas du service d’explication', async () => {
   await withApi([[{ id: 55 }], [], []], async (request, queries) => {
     const response = await request('/payment-analysis/55', { explain: false });
     assert.equal(response.status, 200);
@@ -74,9 +88,9 @@ test('client, factures et paiements sont tous filtrés par entreprise; le score 
     }
   });
 });
-test('l’analyse répétée d’une photo déjà confirmée ne contacte pas le fournisseur', async () => {
+test('la préparation répétée d’une photo déjà confirmée est bloquée par son empreinte', async () => {
   await withApi([[{ status: 'completed' }]], async (request, queries) => {
-    const response = await request('/prepare-photo', { consent: true, image });
+    const response = await request('/prepare-local-photo', { hash, draft: localDraft });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).data.duplicate, true);
     assert.equal(queries.length, 1);

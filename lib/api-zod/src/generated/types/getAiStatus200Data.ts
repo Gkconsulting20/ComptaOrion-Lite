@@ -7,7 +7,6 @@
  */
 
 export type GetAiStatus200Data = {
-  configured: boolean;
-  model: string;
-  license: string;
+  photoLocal: boolean;
+  explanationConfigured: boolean;
 };

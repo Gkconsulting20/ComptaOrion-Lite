@@ -7,6 +7,6 @@
  */
 
 export interface PaymentAnalysisInput {
-  /** Explicitly send anonymous ratios and counts to Groq for explanation */
+  /** Explicitly request an explanation from anonymous ratios and counts */
   explain?: boolean;
 }

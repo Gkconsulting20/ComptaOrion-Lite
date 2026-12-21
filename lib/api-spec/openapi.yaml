@@ -17,7 +17,7 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200":
-          description: Key presence only, not provider availability
+          description: Local photo reading availability and optional payment-explanation configuration
           content:
             application/json:
               schema:
@@ -27,14 +27,13 @@ paths:
                   success: { type: boolean }
                   data:
                     type: object
-                    required: [configured, model, license]
+                    required: [photoLocal, explanationConfigured]
                     properties:
-                      configured: { type: boolean }
-                      model: { type: string }
-                      license: { type: string }
-  /ai/prepare-photo:
+                      photoLocal: { type: boolean }
+                      explanationConfigured: { type: boolean }
+  /ai/prepare-local-photo:
     post:
-      operationId: preparePhoto
+      operationId: prepareLocalPhoto
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -63,10 +62,7 @@ paths:
                       matches: { type: array, items: { $ref: "#/components/schemas/PhotoDuplicateMatch" } }
                       reviewToken: { type: [string, "null"] }
         "400": { $ref: "#/components/responses/AiFailure" }
-        "413": { $ref: "#/components/responses/AiFailure" }
         "429": { $ref: "#/components/responses/AiFailure" }
-        "502": { $ref: "#/components/responses/AiFailure" }
-        "503": { $ref: "#/components/responses/AiFailure" }
   /ai/confirm:
     post:
       operationId: confirmPhotoExpense
@@ -461,13 +457,13 @@ components:
     PaymentAnalysisInput:
       type: object
       properties:
-        explain: { type: boolean, default: false, description: "Explicitly send anonymous ratios and counts to Groq for explanation" }
+        explain: { type: boolean, default: false, description: "Explicitly request an explanation from anonymous ratios and counts" }
     PhotoPreparationInput:
       type: object
-      required: [image, consent]
+      required: [hash, draft]
       properties:
-        image: { type: string, maxLength: 5592500, description: "JPEG/PNG/WebP base64 data URL, maximum decoded size 4 MiB; processed transiently, never saved" }
-        consent: { type: boolean, enum: [true] }
+        hash: { type: string, pattern: "^[a-f0-9]{64}$", description: "SHA-256 fingerprint of the photo read locally; the image itself is never sent" }
+        draft: { $ref: "#/components/schemas/PhotoExpenseDraft" }
     PhotoConfirmationInput:
       type: object
       required: [draftToken, confirmed, draft]
@@ -504,7 +500,7 @@ components:
         montant: { type: [number, "null"], exclusiveMinimum: 0, maximum: 999999999999.99 }
         dateDepense: { type: [string, "null"], description: "YYYY-MM-DD; must be valid and present at confirmation" }
         reference: { type: string, maxLength: 120 }
-        fournisseur: { type: string, maxLength: 120, description: "Optional visible business name; no contact book is sent to Groq" }
+        fournisseur: { type: string, maxLength: 120, description: "Optional visible business name read locally" }
         devise: { type: string, maxLength: 10, description: "Must match company accounting currency at confirmation; no FX conversion" }
     PaymentScore:
       type: object

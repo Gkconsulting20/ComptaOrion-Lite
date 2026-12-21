@@ -112,13 +112,12 @@ try {
     });
     assert.equal(aiStatus.status, 200);
     const aiConfig = (await aiStatus.json()).data;
-    assert.equal(aiConfig.configured, false);
-    assert.equal(aiConfig.model, 'qwen/qwen3.8-27b');
-    assert.equal(aiConfig.license, 'Apache-2.0');
-    const refusedPhoto = await fetch(`${origin}/api/ai/prepare-photo`, {
+    assert.equal(aiConfig.photoLocal, true);
+    assert.equal(aiConfig.explanationConfigured, false);
+    const refusedPhoto = await fetch(`${origin}/api/ai/prepare-local-photo`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${unsigned}.${signature}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ consent: false, image: 'invalid' }),
+      body: JSON.stringify({ hash: 'a'.repeat(64), draft: {}, image: 'invalid' }),
     });
     assert.equal(refusedPhoto.status, 400);
     const dbProbe = await fetch(`${origin}/api/produits`, {

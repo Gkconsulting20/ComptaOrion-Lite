@@ -33,8 +33,7 @@ import { demoReadOnlyMiddleware } from './middleware/demoGuard.js';
 import { trialAccessMiddleware } from './trial-access.js';
 
 const app = express();
-// Larger body only for transient photo inference, not for all API endpoints.
-app.use('/api/ai/prepare-photo', express.json({ limit: '6mb' }));
+// La lecture photo est locale : l’API ne reçoit que de petits champs JSON.
 app.use('/api/bank-reconciliations', express.json({ limit: '4mb' }));
 app.use(express.json({ limit: '100kb' }));
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', application: 'ComptaOrion Lite' }));

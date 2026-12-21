@@ -44,7 +44,7 @@ test('POST de lecture/analyse autorisés en démo', () => {
     '/api/fournisseurs/etat-compte',
     '/fournisseurs/etat-compte',
     '/api/bank-reconciliations/preview',
-    '/api/ai/prepare-photo',
+    '/api/ai/prepare-local-photo',
     '/api/ai/payment-analysis/7',
   ];
   for (const path of cas) {

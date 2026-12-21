@@ -4,9 +4,9 @@ import { db } from '../db.js';
 import { clients, entreprises, factures, paiements, liteIdempotency, depenses } from '../schema.js';
 import { createExpense } from './dépenses.js';
 import { ensureIdempotencyTable } from '../middleware/idempotency.js';
-import { AiError, GROQ_MODEL, GROQ_LICENSE, groqJson } from '../services/groq.js';
+import { AiError, groqJson } from '../services/groq.js';
 import { computePaymentScore, anonymousScoreSummary } from '../services/paymentScore.js';
-import { validatePhoto, extractPhotoDraft, signDraft, verifyDraft, photoOperationKey, validateConfirmedDraft, probablePhotoDuplicates, photoExpenseDescription, signDuplicateReview, acceptsDuplicateReview } from '../services/photoDraft.js';
+import { validatePhotoHash, cleanDraft, localPhotoWarnings, signDraft, verifyDraft, photoOperationKey, validateConfirmedDraft, probablePhotoDuplicates, photoExpenseDescription, signDuplicateReview, acceptsDuplicateReview } from '../services/photoDraft.js';
 
 const router = express.Router();
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -16,7 +16,7 @@ function quota(req) {
   const key = String(req.entrepriseId), now = Date.now();
   for (const [id, entry] of requests) if (entry.until <= now) requests.delete(id);
   const entry = requests.get(key) || { count: 0, until: now + 60000 };
-  if (entry.count >= 10 || requests.size > 1000) throw new AiError('Trop de demandes IA. Réessayez dans une minute.', 429);
+  if (entry.count >= 10 || requests.size > 1000) throw new AiError('Trop de demandes. Réessayez dans une minute.', 429);
   entry.count++;
   requests.set(key, entry);
 }
@@ -47,25 +47,32 @@ async function duplicateReview(connection, draft, hash, req) {
 }
 
 router.get('/status', (_req, res) => res.json({ success: true, data: {
-  configured: Boolean(process.env.GROQ_API_KEY), model: GROQ_MODEL, license: GROQ_LICENSE,
+  photoLocal: true,
+  explanationConfigured: Boolean(process.env.GROQ_API_KEY),
 } }));
 
-router.post('/prepare-photo', async (req, res) => {
+// La photo est lue sur l’appareil. Le serveur ne reçoit ni image ni texte
+// complet : seulement son empreinte et les champs proposés, afin de signer
+// la préparation, vérifier les doublons et conserver l’idempotence.
+router.post('/prepare-local-photo', async (req, res) => {
   try {
-    if (req.body.consent !== true) throw new AiError('Votre accord explicite est requis pour envoyer la photo à Groq.', 400);
-    const hash = validatePhoto(req.body.image);
+    if (req.body?.image !== undefined) {
+      throw new AiError('La photo doit rester sur votre appareil ; seuls les champs relus sont transmis.', 400);
+    }
+    const hash = validatePhotoHash(req.body?.hash);
+    const draft = cleanDraft(req.body?.draft);
     quota(req);
     const duplicate = await isDuplicate(req.entrepriseId, hash);
-    if (duplicate) return res.json({ success: true, data: {
+    const review = duplicate ? { matches: [], reviewToken: null } : await duplicateReview(db, draft, hash, req);
+    return res.json({ success: true, data: {
+      draft,
+      warnings: duplicate
+        ? ['Cette photo a déjà été enregistrée pour votre entreprise.']
+        : localPhotoWarnings(draft),
+      ...review,
       draftToken: signDraft(hash, req.entrepriseId, req.user.id),
-      draft: { description: '', montant: null, dateDepense: null, reference: '', fournisseur: '', devise: '' },
-      matches: [], reviewToken: null,
-      warnings: ['Cette photo a déjà été enregistrée pour votre entreprise.'], duplicate: true,
+      duplicate,
     } });
-    const result = await extractPhotoDraft(req.body.image);
-    const review = await duplicateReview(db, result.draft, hash, req);
-    // Photo bytes are neither saved nor logged, including on provider errors.
-    return res.json({ success: true, data: { ...result, ...review, draftToken: signDraft(hash, req.entrepriseId, req.user.id), duplicate: false } });
   } catch (error) { return fail(res, error); }
 });
 
@@ -134,7 +141,7 @@ router.post('/payment-analysis/:clientId', async (req, res) => {
           type: 'object', additionalProperties: false,
           properties: { explanation: { type: 'string' } }, required: ['explanation'],
         } });
-        if (typeof result.explanation !== 'string' || !result.explanation.trim()) throw new AiError('Explication Groq invalide.');
+        if (typeof result.explanation !== 'string' || !result.explanation.trim()) throw new AiError('Explication indisponible.');
         explanation = result.explanation.trim().slice(0, 2500);
       } catch (error) { explanationError = error instanceof AiError ? error.message : 'Explication indisponible. Le calcul reste consultable.'; }
     }

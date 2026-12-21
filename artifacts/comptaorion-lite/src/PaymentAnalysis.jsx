@@ -41,8 +41,8 @@ export default function PaymentAnalysis({ client, t, settings, onClose }) {
       {res.warnings?.length > 0 && <div className="auth-message ai-warning"><b>{t('Limites des données', 'Data limitations')}</b><ul>{res.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></div>}
       {res.explanation && <div className="pa-explain"><b>{t('Explication', 'Explanation')}</b><p>{res.explanation}</p></div>}
       {res.explanationError && <div className="auth-message auth-error">{res.explanationError}</div>}
-      {!res.explanation && <><p className="install-help">{t('Expliquer envoie uniquement des agrégats anonymes à Groq, sans nom ni coordonnées.', 'Explain sends only anonymous aggregates to Groq, with no name or contact details.')}</p>
-        <button className="outline" disabled={explaining || res.score == null} onClick={() => run(true)}>{explaining ? t('Explication en cours…', 'Explaining…') : t('Expliquer avec Groq', 'Explain with Groq')}</button></>}
+      {!res.explanation && <><p className="install-help">{t('Expliquer envoie uniquement des agrégats anonymes au service d’explication, sans nom ni coordonnées.', 'Explain sends only anonymous aggregates to the explanation service, with no name or contact details.')}</p>
+        <button className="outline" disabled={explaining || res.score == null} onClick={() => run(true)}>{explaining ? t('Explication en cours…', 'Explaining…') : t('Expliquer l’analyse', 'Explain the analysis')}</button></>}
     </div>}
   </section></div>;
 }

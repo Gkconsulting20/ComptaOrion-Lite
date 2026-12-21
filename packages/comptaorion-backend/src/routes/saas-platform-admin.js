@@ -13,6 +13,7 @@ import {
   suppressionsEntreprises,
   parametresPlateforme,
 } from '../schema.js';
+import { normalizePlanDescription } from '../utils/currency.js';
 import { creerAbonnementPayant } from '../saas-offre.js';
 import {
   codeCourtDeRepli,
@@ -216,7 +217,7 @@ router.patch('/clients/:id', async (req, res) => {
 router.get('/plans', async (_req, res) => {
   try {
     const plans = await db.select().from(plansAbonnement).orderBy(plansAbonnement.prix);
-    res.json(plans);
+    res.json(plans.map((plan) => ({ ...plan, descriptionFeatures: normalizePlanDescription(plan.descriptionFeatures) })));
   } catch (error) {
     res.status(500).json({ error: 'Impossible de charger les forfaits.' });
   }
@@ -252,7 +253,7 @@ router.post('/plans/proposals', async (_req, res) => {
         '• État des résultats, bilan financier, exports CSV (clients, factures, dépenses, écritures) et impression des rapports',
         '• Analyse de ponctualité des paiements avec score indicatif, jamais décision automatique de crédit',
         '• Saisie différée hors connexion et synchronisation au retour du réseau',
-        '• Saisie de facture ou reçu par photo, avec vérification avant enregistrement (connexion requise)',
+        '• Saisie de facture ou reçu par photo, lecture sur l’appareil et vérification avant enregistrement',
         '• Assistance par courriel',
       ].join('\n'),
       actif: false,
@@ -279,7 +280,7 @@ router.post('/plans/proposals', async (_req, res) => {
         '• TVA au taux choisi par l’entreprise (0 %, 18 % ou personnalisé)',
         '• État des résultats, bilan financier et exports CSV',
         '• Travail hors connexion avec synchronisation au retour du réseau',
-        '• Saisie de facture ou reçu par photo, avec vérification avant enregistrement (connexion requise)',
+        '• Saisie de facture ou reçu par photo, lecture sur l’appareil et vérification avant enregistrement',
         '• Assistance prioritaire par courriel',
       ].join('\n'),
       actif: false,
@@ -311,7 +312,7 @@ router.post('/plans/proposals', async (_req, res) => {
       }
     }
     const plans = await db.select().from(plansAbonnement).orderBy(plansAbonnement.prix);
-    res.json({ created, updated, plans });
+    res.json({ created, updated, plans: plans.map((plan) => ({ ...plan, descriptionFeatures: normalizePlanDescription(plan.descriptionFeatures) })) });
   } catch (error) {
     res.status(500).json({ error: 'Impossible de préparer les forfaits en préparation.' });
   }

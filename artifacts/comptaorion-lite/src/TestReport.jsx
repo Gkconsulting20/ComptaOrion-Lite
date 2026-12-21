@@ -2,19 +2,19 @@ import React from 'react';
 
 const TEST_GROUPS = [
   {
-    title: 'Photo, IA et protection des comptes',
+    title: 'Photo locale et protection des comptes',
     tests: [
-      'Sans consentement, la photo n’est pas analysée; sans confirmation, rien n’est écrit.',
+      'La photo est lue sur l’appareil; sans confirmation, rien n’est écrit.',
       'Les données d’une autre entreprise ne sont pas accessibles.',
       'Clients, factures et paiements restent filtrés par entreprise.',
-      'Une photo déjà confirmée ne rappelle pas Groq.',
+      'Une photo déjà confirmée est reconnue par son empreinte.',
       'Une saisie photo d’une autre entreprise ou d’une autre devise est refusée.',
-      'Les formats, le contenu et la taille des photos sont validés.',
+      'Les formats et la taille des photos sont validés avant lecture locale.',
       'Les champs incertains restent vides jusqu’à vérification.',
       'La saisie photo est liée au bon compte et au bon utilisateur.',
-      'Un modèle Groq absent est refusé; aucun autre fournisseur n’est utilisé.',
-      'La photo est envoyée sans identité ni liste de clients.',
-      'Un 429 temporaire est retenté une fois.',
+      'Le serveur refuse de recevoir l’image de la pièce.',
+      'Seuls les champs proposés et l’empreinte sont transmis pour les doublons.',
+      'Une limite temporaire du service d’explication est retentée une fois.',
       'Les erreurs de clé, quota, réseau et réponse invalide sont traitées sans exposer leur contenu.',
     ],
   },
@@ -97,7 +97,7 @@ export default function TestReport({ t }) {
 
       <div className="test-report-note">
         <strong>{t('À savoir', 'Note')}</strong>
-        <span>{t('Cette page affiche le rapport du dernier lancement; elle ne relance pas les tests. Les réponses Groq 429 simulées font partie des tests de gestion des erreurs et ne sont pas de nouveaux échecs réels.', 'This page shows the last test report and does not rerun tests. Simulated Groq 429 responses are part of error-handling tests, not new live failures.')}</span>
+        <span>{t('Cette page affiche le rapport du dernier lancement; elle ne relance pas les tests. Les réponses 429 simulées du service d’explication font partie des tests de gestion des erreurs et ne sont pas de nouveaux échecs réels.', 'This page shows the last test report and does not rerun tests. Simulated explanation-service 429 responses are part of error-handling tests, not new live failures.')}</span>
       </div>
 
       <div className="test-report-groups">

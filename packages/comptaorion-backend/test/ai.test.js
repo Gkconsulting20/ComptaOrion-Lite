@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computePaymentScore, anonymousScoreSummary } from '../src/services/paymentScore.js';
-import { validatePhoto, cleanDraft, validateConfirmedDraft, signDraft, verifyDraft, photoOperationKey, extractPhotoDraft } from '../src/services/photoDraft.js';
+import { validatePhotoHash, cleanDraft, validateConfirmedDraft, signDraft, verifyDraft, photoOperationKey } from '../src/services/photoDraft.js';
 import { groqJson, checkGroqModel, GROQ_MODEL } from '../src/services/groq.js';
 
 const now = new Date('2026-10-16T12:00:00Z');
@@ -11,7 +11,7 @@ const invoice = (overrides = {}) => ({
 });
 const payment = (overrides = {}) => ({ factureId: 1, montant: '100', datePaiement: '2026-09-30', ...overrides });
 const fixtureKey = 'public-unit-test-fixture-not-for-production';
-const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=';
+const hash = 'a'.repeat(64);
 
 test('le score ne donne pas 100 à un client sans historique, sans échéance ou non encore échu', () => {
   assert.equal(computePaymentScore([], [], now).score, null);
@@ -63,13 +63,11 @@ test('l’explication utilise une liste blanche excluant identité, montants et 
   assert.doesNotMatch(text, /Secret Client|1234|totalPaid|outstanding|asOf|totalInvoiced/);
   assert.equal(summary.score, 15);
 });
-test('validation photo : contenu, taille et type; aucune URL distante n’est acceptée', () => {
-  assert.match(validatePhoto(image), /^[a-f0-9]{64}$/);
-  for (const invalid of ['https://example.com/receipt.png', 'data:image/svg+xml;base64,AAAA', image.replace('png', 'jpeg'), 'data:image/png;base64,YWJj']) {
-    assert.throws(() => validatePhoto(invalid), e => e.status === 400);
+test('préparation locale : seule une empreinte SHA-256 est acceptée', () => {
+  assert.equal(validatePhotoHash(hash), hash);
+  for (const invalid of ['', 'abc', 'A'.repeat(64), 'g'.repeat(64), null]) {
+    assert.throws(() => validatePhotoHash(invalid), e => e.status === 400);
   }
-  const large = `data:image/png;base64,${Buffer.alloc(4 * 1024 * 1024 + 1).toString('base64')}`;
-  assert.throws(() => validatePhoto(large), e => e.status === 413);
 });
 test('les champs incertains restent vides; la confirmation exige des valeurs valides', () => {
   assert.deepEqual(cleanDraft({ montant: '123', dateDepense: '2026-02-30', irrelevant: true }), {
@@ -79,7 +77,6 @@ test('les champs incertains restent vides; la confirmation exige des valeurs val
   assert.equal(validateConfirmedDraft({ description: 'Transport', montant: 123, dateDepense: '2026-10-16', devise: 'XOF' }).montant, 123);
 });
 test('le brouillon signé est lié à l’entreprise et à l’utilisateur; altérations interdites', () => {
-  const hash = validatePhoto(image);
   const token = signDraft(hash, 2, 7, fixtureKey);
   assert.equal(verifyDraft(token, 2, 7, fixtureKey), hash);
   assert.throws(() => verifyDraft(token, 3, 7, fixtureKey), e => e.status === 403);
@@ -88,23 +85,14 @@ test('le brouillon signé est lié à l’entreprise et à l’utilisateur; alt�
   assert.notEqual(photoOperationKey(2, hash), photoOperationKey(3, hash));
   assert.equal(photoOperationKey(2, hash), photoOperationKey(2, hash));
 });
-test('Groq ne change jamais de modèle vers OpenAI et refuse un modèle absent', async () => {
+test('le service d’explication ne change jamais de modèle vers OpenAI et refuse un modèle absent', async () => {
   await assert.rejects(checkGroqModel({ key: fixtureKey, fetcher: async () => Response.json({ data: [{ id: 'openai/gpt-oss-20b', active: true }] }) }), e => e.status === 503);
 });
-test('la photo est transmise uniquement dans le message utilisateur, sans identités ou liste clients', async () => {
-  const calls = [];
-  const options = { key: fixtureKey, fetcher: async (url, init) => {
-    calls.push({ url, body: init.body && JSON.parse(init.body) });
-    return url.endsWith('/models') ? Response.json({ data: [{ id: GROQ_MODEL, active: true }] })
-      : Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ description: 'Transport', montant: 5000, dateDepense: '2026-10-16', devise: 'XOF', reference: 'R1', warnings: [] }) } }] });
-  } };
-  const result = await extractPhotoDraft(image, options);
-  assert.equal(result.draft.montant, 5000);
-  assert.equal(calls[1].body.model, GROQ_MODEL);
-  assert.equal(calls[1].body.messages[1].content[1].image_url.url, image);
-  assert.doesNotMatch(JSON.stringify(calls[1].body), /entrepriseId|userId|api_key/);
+test('la devise FCFA lue localement est normalisée en XOF', () => {
+  assert.equal(cleanDraft({ devise: 'FCFA' }).devise, 'XOF');
+  assert.equal(cleanDraft({ devise: 'cfa' }).devise, 'XOF');
 });
-test('Groq retente une seule fois un 429 bref puis termine la lecture', async () => {
+test('le service d’explication retente une seule fois un 429 bref puis termine la lecture', async () => {
   let chatCalls = 0;
   const result = await groqJson([], {
     key: fixtureKey,

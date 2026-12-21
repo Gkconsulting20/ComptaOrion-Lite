@@ -11,10 +11,10 @@ API Express et PostgreSQL indépendant. La cible d'hébergement est
 - Les clés et les données ne sont jamais transférées dans GitHub.
 - L'inscription, la connexion et les transactions doivent encore être vérifiées
   avec les nouveaux secrets et une base joignable depuis Cloudflare.
-- Assistant photo Groq : facture d'achat/reçu → brouillon de dépense modifiable →
-  confirmation explicite, sans conservation de l'image par Lite.
+- Saisie photo locale : facture d'achat/reçu lue dans le navigateur → champs
+  modifiables → confirmation explicite, sans envoi ni conservation de l'image.
 - Score de paiement calculé sans IA, avec formule et limites visibles; explication
-  Groq facultative, sans décision automatique de crédit.
+  facultative par le service configuré, sans décision automatique de crédit.
 - Le mode hors connexion existant met les ventes et dépenses en attente ;
   il ne permet pas une nouvelle inscription/connexion sans réseau.
 - Les détails de l'import se trouvent dans
@@ -95,7 +95,7 @@ branche choisie ; ne pas envoyer de commit sans tenir compte de cet effet.
 | `DATABASE_URL` | URL de connexion PostgreSQL de la base Lite dédiée |
 | `JWT_SECRET` | Nouvelle chaîne aléatoire, au moins 32 caractères |
 | `JWT_REFRESH_SECRET` | Autre nouvelle chaîne aléatoire, différente de la précédente |
-| `GROQ_API_KEY` | Clé d'un compte Groq autorisé à utiliser `qwen/qwen3.8-27b` (fonctions IA seulement) |
+| `GROQ_API_KEY` | Clé du service d'explication des paiements seulement; la lecture photo est locale et n'en a pas besoin |
 
 Pour créer deux nouvelles valeurs, exécuter **vous-même**, dans votre terminal :
 
@@ -107,21 +107,13 @@ Copier la partie après `=` dans chaque secret Cloudflare correspondant.
 Ne pas envoyer les résultats dans le chat et ne pas les enregistrer dans le dépôt.
 Ces clés ne sont pas à récupérer dans l'ancien ERP.
 
-Pour Groq, ouvrir **https://console.groq.com → API Keys → Create API Key**.
-Enregistrer la nouvelle clé dans les secrets du serveur Replit de développement,
-puis séparément dans les secrets chiffrés du Worker Cloudflare. Les secrets Replit
-ne sont pas transférés par GitHub. Ne pas préfixer cette clé par `VITE_`.
-Sans clé, les fonctions classiques et le score restent disponibles; l'analyse
-photo et l'explication affichent une erreur explicite.
+Sans clé du service d'explication, les fonctions classiques, la lecture photo
+locale et le score restent disponibles; seule l'explication facultative des
+paiements affiche une erreur explicite. Ne jamais préfixer cette clé par `VITE_`.
 
-Le seul modèle autorisé est **Qwen 3.8 27B** d'Alibaba
-(`qwen/qwen3.8-27b`), vérifié dans `/models` du compte configuré avant chaque
-appel. Aucun basculement vers un modèle OpenAI. Le chemin compatible
-`/openai/v1` appartient à l'API Groq, pas à un service OpenAI.
-Licence vérifiée : **Apache 2.0**, [texte du modèle](https://huggingface.co/Qwen/Qwen3.8-27B/blob/main/LICENSE).
-[Capacités vision Groq](https://console.groq.com/docs/model/qwen/qwen3.8-27b).
-Ce modèle est en préversion chez Groq; sa disponibilité et ses quotas peuvent
-changer. La licence du modèle ne rend pas le service Groq gratuit.
+Le service d'explication conserve son modèle autorisé côté serveur, sans
+basculement automatique. Il ne reçoit jamais la photo ni les données
+identifiantes du client.
 
 ### Alternative depuis un ordinateur connecté à votre compte Cloudflare
 
@@ -157,19 +149,17 @@ Ne pas considérer l'application prête pour des données réelles avant ces ess
 
 ### Saisie depuis une photo
 
-Dans **Assistant**, choisir une photo JPEG, PNG ou WebP (4 Mio maximum).
-Masquer au préalable les noms, coordonnées, comptes bancaires et autres éléments
-inutiles. L'envoi exige un accord explicite; sélectionner une photo seul ne
-déclenche aucun appel. Groq reçoit uniquement cette image et les instructions
-d'extraction, jamais le carnet clients ni les données de l'entreprise.
-La politique de traitement/rétention de Groq reste applicable :
-[Your Data](https://console.groq.com/docs/your-data).
+Dans **Assistant**, choisir une photo JPEG, PNG ou WebP. La lecture se fait
+localement dans le navigateur; les ressources de lecture sont téléchargées
+depuis Lite à la première utilisation puis mises en cache. La photo n'est ni
+envoyée ni conservée. Seuls les champs proposés et l'empreinte du fichier
+sont transmis pour vérifier les doublons avant confirmation.
 
 Relire et corriger le total TTC, la description, la date, la référence et la
 devise. Les valeurs incertaines restent vides. La devise doit correspondre à la
 devise comptable de l'entreprise (XOF/XOF sont équivalents ici); aucune conversion
 automatique. Cocher ensuite la confirmation et enregistrer. Le résultat est une
-**dépense en attente**, pas une vente, un paiement client ni une facture fournisseur
+**dépense comptabilisée immédiatement**, pas une vente, un paiement client ni une facture fournisseur
 avec ses lignes. Aucun fichier, brouillon ou octet d'image n'est stocké dans
 PostgreSQL, dans la file hors ligne ou dans le stockage du navigateur par Lite.
 
@@ -178,8 +168,8 @@ et à l'entreprise. Le hash de l'image donne une clé d'idempotence stable : une
 double confirmation ou une nouvelle analyse du même fichier ne crée pas une
 deuxième dépense. Cette protection ne reconnaît pas deux photographies différentes
 du même papier : vérifier les dépenses existantes avant confirmation.
-Si le réseau coupe pendant l'enregistrement, conserver le brouillon et réessayer :
-le serveur rejoue le résultat existant. L'assistant ne fonctionne pas hors ligne.
+La lecture locale peut se faire hors connexion après la première utilisation,
+mais la vérification des doublons et l'enregistrement exigent une connexion.
 
 ### Score descriptif des paiements
 
@@ -198,10 +188,11 @@ Les paiements sans facture ne sont pas attribués arbitrairement.
 Sans historique évaluable, aucun score n'est affiché; moins de cinq factures
 donne une couverture limitée. Aucun champ de limite de crédit n'est modifié.
 
-**Expliquer avec Groq** est une action séparée : seuls le score, les contributions,
-les nombres de factures, la couverture et les retards agrégés sont envoyés, sans
-identifiants, noms, coordonnées, dates exactes ni montants. L'explication n'altère
-jamais le calcul. Si Groq est indisponible, le score et ses limites restent visibles.
+**Expliquer l'analyse** est une action séparée : seuls le score, les contributions,
+les nombres de factures, la couverture et les retards agrégés sont envoyés au
+service d'explication, sans identifiants, noms, coordonnées, dates exactes ni
+montants. L'explication n'altère jamais le calcul. Si ce service est
+indisponible ou non configuré, le score et ses limites restent visibles.
 
 Vérifier sur le Worker configuré : une photo de test sans données réelles,
 absence de dépense avant confirmation, correction, confirmation, rechargement,
@@ -220,13 +211,14 @@ par `pnpm run check:cloudflare`, fournir une image PNG synthétique contenant
 node scripts/check-ai-worker.mjs generated-artifacts/recu-test.png
 ```
 
-Ce contrôle appelle réellement Groq, écrit dans une entreprise de test nouvellement
-créée et supprime uniquement ses propres lignes à la fin. Ne pas le lancer sur la
-base de l'ancien ERP ni avec une pièce réelle. Il vérifie le score, son explication,
-l'isolation, l'extraction, l'absence d'écriture avant accord et les réessais.
+Ce contrôle appelle réellement le service d'explication, écrit dans une
+entreprise de test nouvellement créée et supprime uniquement ses propres lignes
+à la fin. Ne pas le lancer sur la base de l'ancien ERP ni avec une pièce réelle.
+Il vérifie le score, son explication, l'isolation, la préparation locale sans
+image, l'absence d'écriture avant accord et les réessais.
 
 Dans cet environnement de travail, les requêtes HTTPS sortantes natives de
-`workerd` vers Groq échouent, même pour un Worker minimal sans Express.
+`workerd` vers le service d'explication peuvent échouer, même pour un Worker minimal sans Express.
 Une option **explicite, réservée aux tests** permet de faire passer ces requêtes
 par Node, sans simuler les réponses du fournisseur :
 

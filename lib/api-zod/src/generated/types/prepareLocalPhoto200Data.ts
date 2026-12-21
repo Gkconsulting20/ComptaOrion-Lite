@@ -8,7 +8,7 @@
 import type { PhotoDuplicateMatch } from './photoDuplicateMatch';
 import type { PhotoExpenseDraft } from './photoExpenseDraft';
 
-export type PreparePhoto200Data = {
+export type PrepareLocalPhoto200Data = {
   draftToken: string;
   draft: PhotoExpenseDraft;
   warnings: string[];

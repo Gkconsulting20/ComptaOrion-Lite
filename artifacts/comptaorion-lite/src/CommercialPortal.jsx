@@ -297,12 +297,12 @@ function SellPage({ codeCourt, referralLink, onCopyCode, onCopyLink, onOpenDemo 
       <article className="cp-sell-plan" data-testid="commercial-plan-services">
         <span className="cp-eyebrow">Forfait Services</span>
         <p className="cp-sell-price"><strong>2 500</strong> <span>XOF / mois</span></p>
-        <p>Pour démarrer seul ou en petite équipe : 3 utilisateurs, 3 Go de stockage, toutes les fonctionnalités de Lite.</p>
+        <p>Pour démarrer seul ou en petite équipe : 3 utilisateurs, 3 Go de stockage, toutes les fonctionnalités de Lite, dont la saisie de facture ou reçu par photo.</p>
       </article>
       <article className="cp-sell-plan" data-testid="commercial-plan-equipe">
         <span className="cp-eyebrow">Forfait Équipe</span>
         <p className="cp-sell-price"><strong>10 000</strong> <span>XOF / mois</span></p>
-        <p>Pour les équipes qui grandissent : 10 utilisateurs, 10 Go de stockage, toutes les fonctionnalités de Lite, assistance prioritaire.</p>
+        <p>Pour les équipes qui grandissent : 10 utilisateurs, 10 Go de stockage, toutes les fonctionnalités de Lite, dont la saisie de facture ou reçu par photo, assistance prioritaire.</p>
       </article>
       <article className="cp-sell-plan cp-sell-offer" data-testid="commercial-sell-offer">
         <span className="cp-eyebrow">L’offre</span>
@@ -336,6 +336,7 @@ function SellPage({ codeCourt, referralLink, onCopyCode, onCopyLink, onOpenDemo 
           <li><b>Trésorerie complète :</b> comptes de banque, de caisse et de mobile money ; paiements en espèces, virement, mobile money (TMoney / Flooz), carte et chèque, avec le numéro et la banque du chèque.</li>
           <li><b>Vos codes comptables :</b> le client définit ses propres comptes, aucun code n’est imposé ni bloqué ; les comptes habituels sont proposés par défaut.</li>
           <li><b>Dépenses des employés :</b> une dépense enregistrée est comptabilisée et payée immédiatement, en espèces ou par banque.</li>
+          <li><b>Saisie par photo :</b> une facture ou un reçu d’achat est lu sur l’appareil du client, sans envoi de la photo ; il relit les champs avant confirmation.</li>
           <li><b>Exports CSV :</b> clients, factures, dépenses et écritures comptables, pour le comptable ou un auditeur.</li>
           <li><b>TVA simple :</b> 0 %, 18 % par défaut ou taux personnalisé, choisi à l’inscription.</li>
         </ul>

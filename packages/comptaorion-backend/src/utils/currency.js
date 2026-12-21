@@ -10,3 +10,12 @@ export function normalizeCurrency(value, fallback = 'XOF') {
 export function normalizeCurrencyText(value) {
   return typeof value === 'string' ? value.replace(/\bFCFA\b/g, 'XOF') : value;
 }
+
+export function normalizePlanDescription(value) {
+  if (typeof value !== 'string') return value;
+  return normalizeCurrencyText(value)
+    .replace(
+      'Saisie de facture ou reçu par photo, avec vérification avant enregistrement (connexion requise)',
+      'Saisie de facture ou reçu par photo, lecture sur l’appareil et vérification avant enregistrement',
+    );
+}

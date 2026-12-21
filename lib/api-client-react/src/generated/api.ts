@@ -41,7 +41,7 @@ import type {
   PhotoConfirmationInput,
   PhotoDuplicateConflict,
   PhotoPreparationInput,
-  PreparePhoto200,
+  PrepareLocalPhoto200,
   PurchaseResponse,
   PurchasesResponse,
   SupplierCreditNoteInput,
@@ -149,15 +149,15 @@ export function useGetAiStatus<TData = Awaited<ReturnType<typeof getAiStatus>>, 
 
 
 
-export const getPreparePhotoUrl = () => {
+export const getPrepareLocalPhotoUrl = () => {
 
 
 
 
-  return `/api/ai/prepare-photo`
+  return `/api/ai/prepare-local-photo`
 }
 
-export const preparePhoto = async (photoPreparationInput: PhotoPreparationInput, options?: Parameters<typeof customFetch>[1]): Promise<PreparePhoto200> => {
+export const prepareLocalPhoto = async (photoPreparationInput: PhotoPreparationInput, options?: Parameters<typeof customFetch>[1]): Promise<PrepareLocalPhoto200> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -173,7 +173,7 @@ export const preparePhoto = async (photoPreparationInput: PhotoPreparationInput,
     }
     return headers;
   };
-return customFetch<PreparePhoto200>(getPreparePhotoUrl(),
+return customFetch<PrepareLocalPhoto200>(getPrepareLocalPhotoUrl(),
   {
     ...options,
     method: 'POST',
@@ -186,13 +186,13 @@ return customFetch<PreparePhoto200>(getPreparePhotoUrl(),
 
 
 
-export const getPreparePhotoMutationKey = () => ['preparePhoto'] as const;
+export const getPrepareLocalPhotoMutationKey = () => ['prepareLocalPhoto'] as const;
 
-export const getPreparePhotoMutationOptions = <TError = ErrorType<AiFailureResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof preparePhoto>>, TError,PreparePhotoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof preparePhoto>>, TError,PreparePhotoMutationVariables, TContext> => {
+export const getPrepareLocalPhotoMutationOptions = <TError = ErrorType<AiFailureResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof prepareLocalPhoto>>, TError,PrepareLocalPhotoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof prepareLocalPhoto>>, TError,PrepareLocalPhotoMutationVariables, TContext> => {
 
-const mutationKey = getPreparePhotoMutationKey();
+const mutationKey = getPrepareLocalPhotoMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -202,10 +202,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof preparePhoto>>, PreparePhotoMutationVariables> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof prepareLocalPhoto>>, PrepareLocalPhotoMutationVariables> = (props) => {
           const {data} = props ?? {};
 
-          return  preparePhoto(data,requestOptions)
+          return  prepareLocalPhoto(data,requestOptions)
         }
 
 
@@ -215,20 +215,20 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type PreparePhotoMutationResult = NonNullable<Awaited<ReturnType<typeof preparePhoto>>>
-    export type PreparePhotoMutationBody = BodyType<PhotoPreparationInput>
-    export type PreparePhotoMutationError = ErrorType<AiFailureResponse>
-    export type PreparePhotoMutationVariables = {data: BodyType<PhotoPreparationInput>}
+    export type PrepareLocalPhotoMutationResult = NonNullable<Awaited<ReturnType<typeof prepareLocalPhoto>>>
+    export type PrepareLocalPhotoMutationBody = BodyType<PhotoPreparationInput>
+    export type PrepareLocalPhotoMutationError = ErrorType<AiFailureResponse>
+    export type PrepareLocalPhotoMutationVariables = {data: BodyType<PhotoPreparationInput>}
 
-    export const usePreparePhoto = <TError = ErrorType<AiFailureResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof preparePhoto>>, TError,PreparePhotoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+    export const usePrepareLocalPhoto = <TError = ErrorType<AiFailureResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof prepareLocalPhoto>>, TError,PrepareLocalPhotoMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof preparePhoto>>,
+        Awaited<ReturnType<typeof prepareLocalPhoto>>,
         TError,
-        PreparePhotoMutationVariables,
+        PrepareLocalPhotoMutationVariables,
         TContext
       > => {
-      return useMutation(getPreparePhotoMutationOptions(options));
+      return useMutation(getPrepareLocalPhotoMutationOptions(options));
     }
 
 export const getConfirmPhotoExpenseUrl = () => {

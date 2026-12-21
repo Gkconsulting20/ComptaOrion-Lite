@@ -5,12 +5,13 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { PhotoExpenseDraft } from './photoExpenseDraft';
 
 export interface PhotoPreparationInput {
   /**
-     * JPEG/PNG/WebP base64 data URL, maximum decoded size 4 MiB; processed transiently, never saved
-     * @maxLength 5592500
+     * SHA-256 fingerprint of the photo read locally; the image itself is never sent
+     * @pattern ^[a-f0-9]{64}$
      */
-  image: string;
-  consent: true;
+  hash: string;
+  draft: PhotoExpenseDraft;
 }

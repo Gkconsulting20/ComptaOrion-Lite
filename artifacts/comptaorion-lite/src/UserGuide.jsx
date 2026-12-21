@@ -11,7 +11,7 @@ const features = [
   ['TVA', 'Taux choisi à l’inscription : 0 %, 18 % (par défaut) ou taux personnalisé. À la saisie d’une facture, le total hors taxes, la TVA calculée et le total TTC s’affichent avant l’enregistrement ; la liste des factures et les reçus affichent le total TTC.'],
   ['Modes de paiement', 'Espèces, virement, mobile money (TMoney / Flooz), carte bancaire et chèque — avec numéro et banque du chèque quand le paiement est fait par chèque.'],
   ['Employés', 'Annuaire des employés dans le module Dépenses. Un employé peut être lié à son compte utilisateur, si vous le souhaitez — aucune liaison automatique n’est imposée.'],
-  ['Saisie par photo', 'Préparer une dépense à partir d’une facture ou d’un reçu (photo JPEG, PNG ou WebP).'],
+  ['Saisie par photo', 'Préparer une dépense à partir d’une facture ou d’un reçu (photo JPEG, PNG ou WebP). La photo est lue sur votre appareil et n’est ni envoyée ni conservée ; vous relisez et corrigez les champs avant confirmation. Au premier usage, les ressources de lecture sont téléchargées depuis Lite puis mises en cache.'],
   ['Reçus et rapports', 'Rapport du jour, reçus, relevé du solde dû par client, état de résultat et bilan. Impression ou enregistrement en PDF. Exports CSV depuis Client → Rapports : clients, factures, dépenses et écritures comptables (date, journal, numéro, libellé, compte, débit, crédit), pour votre comptable ou un auditeur.'],
   ['Hors connexion', 'Ventes et dépenses mises en attente sur l’appareil sans réseau, puis synchronisées au retour de la connexion.'],
   ['Réglages', 'Informations de l’entreprise, comptes comptables configurables (ci-dessous), langue et devise d’affichage, utilisateurs, abonnement (l’essai gratuit s’y affiche avec ses dates et un montant de 0 ; le nom du forfait s’affiche pour les abonnements payants), sécurité (changement de mot de passe, sessions affichées sans adresse IP ni détail technique), installation sur l’écran d’accueil du téléphone.'],
@@ -29,6 +29,7 @@ const plans = [
       '3 utilisateurs',
       '3 Go de stockage',
       'Toutes les fonctionnalités de ComptaOrion Lite : clients, fournisseurs, trésorerie, dépenses, TVA, rapports',
+      'Saisie de facture ou reçu par photo, avec lecture sur l’appareil et vérification avant enregistrement',
     ],
   },
   {
@@ -40,6 +41,7 @@ const plans = [
       '10 utilisateurs',
       '10 Go de stockage',
       'Toutes les fonctionnalités de ComptaOrion Lite : clients, fournisseurs, trésorerie, dépenses, TVA, rapports',
+      'Saisie de facture ou reçu par photo, avec lecture sur l’appareil et vérification avant enregistrement',
       'Assistance prioritaire',
     ],
   },
@@ -60,7 +62,7 @@ export default function UserGuide() {
       </header>
 
       <section className="guide-hero">
-        <span className="guide-kicker">Guide client · mis à jour le 18 décembre 2026</span>
+        <span className="guide-kicker">Guide client · mis à jour le 21 décembre 2026</span>
         <h1>Votre activité, simplement.</h1>
         <p>ComptaOrion Lite est conçu pour les prestataires de services — professions libérales, consultants, artisans de service, etc. — et non pour les activités d’achat-revente de marchandises. Il n’y a donc ni stock ni achats de marchandises dans Lite : ce n’est pas une limitation, c’est le positionnement du logiciel.</p>
         <div className="guide-callout">

@@ -34,7 +34,7 @@ const METHODES_MUTANTES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const POST_LECTURE_SEULE = [
   /^\/fournisseurs\/etat-compte$/, // relevé fournisseur (génération, pas d'écriture)
   /^\/bank-reconciliations\/preview$/, // aperçu de rapprochement
-  /^\/ai\/prepare-photo$/, // analyse photo (la confirmation /ai/confirm reste bloquée)
+  /^\/ai\/prepare-local-photo$/, // analyse photo (la confirmation /ai/confirm reste bloquée)
   /^\/ai\/payment-analysis\/\d+$/, // analyse de paiement client
 ];
 

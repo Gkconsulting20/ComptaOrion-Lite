@@ -4,7 +4,7 @@
 // Usage: node scripts/check-ai-worker.mjs generated-artifacts/test-receipt.png
 // Receipt fixture: purchase receipt, 5000 XOF, dated 2026-10-16.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -18,7 +18,8 @@ for (const name of ['DATABASE_URL', 'JWT_SECRET', 'JWT_REFRESH_SECRET', 'GROQ_AP
 }
 assert.ok(process.argv[2], 'Supply a synthetic receipt PNG, never a real customer document.');
 const png = await readFile(process.argv[2]);
-const image = `data:image/png;base64,${png.toString('base64')}`;
+const hash = createHash('sha256').update(png).digest('hex');
+const localDraft = { description: 'Reçu achat synthétique', montant: 5000, dateDepense: '2026-10-16', reference: 'TEST-5000', fournisseur: 'Transport Test', devise: 'XOF' };
 const { pool } = initializeDatabase();
 const directory = await mkdtemp(path.join(tmpdir(), 'lite-ai-worker-'));
 let worker, companyId;
@@ -100,7 +101,8 @@ try {
     });
     return { status: response.status, body: await response.json() };
   };
-  assert.equal((await call('/status')).body.data.configured, true);
+  assert.equal((await call('/status')).body.data.photoLocal, true);
+  assert.equal((await call('/status')).body.data.explanationConfigured, true);
   const analysis = await call(`/payment-analysis/${client.id}`, { explain: true });
   assert.equal(analysis.status, 200, 'Worker payment endpoint must succeed.');
   assert.equal(analysis.body.data.score, 100);
@@ -109,9 +111,9 @@ try {
   const foreignToken = generateToken({ id: user.id, entrepriseId: companyId + 1000000, role: 'admin' });
   assert.equal((await call(`/payment-analysis/${client.id}`, { explain: true }, foreignToken)).status, 404);
   console.log('✓ Local Worker: real PostgreSQL history, indicative score, real Groq explanation and tenant isolation.');
-  assert.equal((await call('/prepare-photo', { image, consent: false })).status, 400);
-  const prepared = await call('/prepare-photo', { image, consent: true });
-  assert.equal(prepared.status, 200, 'Worker photo extraction must succeed.');
+  assert.equal((await call('/prepare-local-photo', { hash, draft: localDraft, image: 'refusée' })).status, 400);
+  const prepared = await call('/prepare-local-photo', { hash, draft: localDraft });
+  assert.equal(prepared.status, 200, 'Worker local photo preparation must succeed.');
   assert.equal(prepared.body.data.draft.montant, 5000);
   assert.equal(prepared.body.data.draft.dateDepense, '2026-10-16');
   const before = await pool.query('SELECT count(*)::int AS n FROM depenses WHERE entreprise_id = $1', [companyId]);
@@ -127,11 +129,11 @@ try {
   const replayed = await call('/confirm', confirmation);
   assert.equal(replayed.status, 200);
   assert.equal(replayed.body.id, confirmed.body.id);
-  const duplicate = await call('/prepare-photo', { image, consent: true });
+  const duplicate = await call('/prepare-local-photo', { hash, draft: localDraft });
   assert.equal(duplicate.body.data.duplicate, true);
   const after = await pool.query('SELECT count(*)::int AS n FROM depenses WHERE entreprise_id = $1', [companyId]);
   assert.equal(after.rows[0].n, 1);
-  console.log('✓ Local Worker: real photo extraction, no pre-confirmation expense, confirmed write and replay without duplicates.');
+  console.log('✓ Local Worker: local photo preparation, no pre-confirmation expense, confirmed write and replay without duplicates.');
 } finally {
   await worker?.stop();
   if (companyId) {

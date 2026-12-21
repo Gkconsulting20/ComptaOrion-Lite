@@ -23,7 +23,7 @@ export interface PhotoExpenseDraft {
   /** @maxLength 120 */
   reference: string;
   /**
-     * Optional visible business name; no contact book is sent to Groq
+     * Optional visible business name read locally
      * @maxLength 120
      */
   fournisseur?: string;
