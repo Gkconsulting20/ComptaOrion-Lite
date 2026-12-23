@@ -1,6 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePhotoText } from './photoOcr.js';
+import { readFileSync } from 'node:fs';
+import { ocrProgressPercent, parsePhotoText } from './photoOcr.js';
+
+test('progression OCR : initialisation visible, reconnaissance ensuite', () => {
+  assert.equal(ocrProgressPercent({ status: 'loading tesseract core', progress: 0 }), 0);
+  assert.equal(ocrProgressPercent({ status: 'loading language traineddata', progress: 1 }), 9);
+  assert.equal(ocrProgressPercent({ status: 'recognizing text', progress: 0 }), 10);
+  assert.equal(ocrProgressPercent({ status: 'recognizing text', progress: 1 }), 100);
+  assert.equal(ocrProgressPercent({ status: 'autre', progress: 1 }), null);
+});
+
+test('runner OCR : langue par langPath local, jamais { code, data }', () => {
+  // tesseract.js 7.0.0 casse la forme { code, data } (nom de langue =
+  // octets du fichier) : lecture bloquée à 0 % le 21-23 déc. 2026.
+  const runner = readFileSync(new URL('./photoOcrRunner.js', import.meta.url), 'utf8');
+  assert.match(runner, /createWorker\(\s*'fra'/);
+  assert.match(runner, /langPath: FRENCH_LANG_PATH/);
+  assert.match(runner, /'\/ocr-v1'/);
+  assert.doesNotMatch(runner, /\{\s*code: 'fra', data/);
+});
 
 test('facture fournisseur : titre générique, TVA avec taux et total TTC', () => {
   const result = parsePhotoText(`

@@ -4,6 +4,12 @@ import express from 'express';
 import { runWithDatabaseContext } from '../src/db.js';
 import { JOURNAUX_BASE, PLAN_SYSCOHADA, initializeSyscohadaForEnterprise } from '../src/services/syscohadaService.js';
 
+// auth.js refuse de se charger sans secrets : valeurs de test locales,
+// posées avant l'import dynamique de auth-security ci-dessous (même
+// convention que les autres fichiers de test).
+process.env.JWT_SECRET ||= 'unit-test-access-fixture-not-for-production';
+process.env.JWT_REFRESH_SECRET ||= 'unit-test-refresh-fixture-not-for-production';
+
 test('initialise le plan SYSCOHADA en deux insertions groupées et sans doublons', async () => {
   const insertions = [];
   let queryIndex = 0;

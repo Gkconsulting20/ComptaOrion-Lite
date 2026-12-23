@@ -1,9 +1,40 @@
+import fs from 'fs';
 import path from 'path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
 import runtimeErrorOverlay from '@replit/vite-plugin-runtime-error-modal';
+
+// Données OCR françaises à adresse stable /ocr-v1/fra.traineddata.gz :
+// tesseract.js construit l'URL ${langPath}/fra.traineddata.gz, donc le
+// nom ne peut pas porter de hash de build. Le fichier vient du paquet
+// @tesseract.js-data/fra déjà installé ; le dossier ocr-v1 est versionné
+// à la main (cache immutable dans public/_headers) : changer de données
+// = passer à ocr-v2 dans photoOcrRunner.js et ici.
+function liteOcrLanguagePlugin() {
+  const langFile = path.resolve(
+    import.meta.dirname,
+    'node_modules/@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz',
+  );
+  return {
+    name: 'comptaorion-lite-ocr-language',
+    configureServer(server: import('vite').ViteDevServer) {
+      server.middlewares.use('/ocr-v1/fra.traineddata.gz', (_request, response) => {
+        response.statusCode = 200;
+        response.setHeader('Content-Type', 'application/gzip');
+        response.end(fs.readFileSync(langFile));
+      });
+    },
+    generateBundle(this: { emitFile: (file: { type: 'asset'; fileName: string; source: Buffer }) => void }) {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'ocr-v1/fra.traineddata.gz',
+        source: fs.readFileSync(langFile),
+      });
+    },
+  };
+}
 
 function liteServiceWorkerPlugin() {
   const workerSource = (assets: string[]) => `
@@ -102,6 +133,7 @@ export default defineConfig({
     tailwindcss(),
     runtimeErrorOverlay(),
     liteServiceWorkerPlugin(),
+    liteOcrLanguagePlugin(),
     ...(process.env.NODE_ENV !== 'production' &&
     process.env.REPL_ID !== undefined
       ? [

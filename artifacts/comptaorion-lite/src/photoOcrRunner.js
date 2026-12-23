@@ -1,10 +1,18 @@
 import workerPath from 'tesseract.js/dist/worker.min.js?url';
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url';
 import coreSimdPath from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
-import frenchDataPath from '@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz?url';
-import { parsePhotoText } from './photoOcr.js';
+import { ocrProgressPercent, parsePhotoText } from './photoOcr.js';
 
-let frenchDataPromise = null;
+// Données de langue française servies par Lite à une adresse stable
+// (/ocr-v1/fra.traineddata.gz, émises au build par vite.config.ts).
+// NE PAS revenir à la forme objet { code, data } de createWorker : dans
+// tesseract.js 7.0.0, le worker-script construit le nom de langue avec
+// l.data au lieu de l.code (worker-script/index.js, initialize) — le
+// moteur reçoit les octets du fichier comme nom de langue et
+// l'initialisation échoue, lecture bloquée à 0 % (constaté le
+// 23 déc. 2026, reproduit hors navigateur). La forme 'fra' + langPath
+// local est celle qui fonctionne, sans CDN ni envoi de la photo.
+const FRENCH_LANG_PATH = '/ocr-v1';
 
 async function sha256(file) {
   const bytes = await file.arrayBuffer();
@@ -21,21 +29,6 @@ function supportsSimd() {
   } catch {
     return false;
   }
-}
-
-async function loadFrenchData() {
-  if (!frenchDataPromise) {
-    frenchDataPromise = fetch(frenchDataPath)
-      .then(async (response) => {
-        if (!response.ok) throw new Error('language-data');
-        return new Uint8Array(await response.arrayBuffer());
-      })
-      .catch((error) => {
-        frenchDataPromise = null;
-        throw error;
-      });
-  }
-  return frenchDataPromise;
 }
 
 async function preprocess(file) {
@@ -80,22 +73,23 @@ function resultScore(result, parsed) {
 }
 
 export async function recognizePhotoLocally(file, { defaultCurrency = 'XOF', onProgress } = {}) {
-  const [hash, frenchData, prepared, tesseract] = await Promise.all([
+  const [hash, prepared, tesseract] = await Promise.all([
     sha256(file),
-    loadFrenchData(),
     preprocess(file),
     import('tesseract.js'),
   ]);
 
   const worker = await tesseract.createWorker(
-    [{ code: 'fra', data: frenchData }],
+    'fra',
     1,
     {
       workerPath,
       corePath: supportsSimd() ? coreSimdPath : corePath,
+      langPath: FRENCH_LANG_PATH,
       cacheMethod: 'none',
       logger: (message) => {
-        if (message.status === 'recognizing text') onProgress?.(Math.round((message.progress || 0) * 100));
+        const percent = ocrProgressPercent(message);
+        if (percent !== null) onProgress?.(percent);
       },
     },
   );

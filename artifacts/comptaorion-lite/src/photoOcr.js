@@ -8,6 +8,22 @@ const GENERIC_LINES = /^(facture|facture fournisseur|facture d'achat|recu|reçu|
 const CONTACT_OR_ADDRESS = /(?:\b(?:tel|telephone|téléphone|portable|mobile|email|e-mail|courriel|site|www\.|@)\b|\b(?:rue|avenue|boulevard|quartier|bp|boite postale|boîte postale)\b|\+?\d[\d\s.-]{7,}\d)/i;
 const LABEL_LINE = /^(?:date|facture|recu|reçu|reference|référence|ref|réf|numero|numéro|total|montant|tva|ht|ttc|net|solde|client|fournisseur|vendeur|emetteur|émetteur|enseigne|magasin|objet|designation|désignation|description|article|prestation|service)\b/i;
 
+// Progression affichée pendant la lecture locale : le chargement du
+// moteur et de la langue (premier usage, quelques Mo depuis Lite) compte
+// pour les 10 premiers pour cent, la reconnaissance pour le reste —
+// sinon l'écran reste à 0 % pendant toute l'initialisation.
+export function ocrProgressPercent(message) {
+  const progress = Math.max(0, Math.min(1, Number(message?.progress) || 0));
+  switch (message?.status) {
+    case 'loading tesseract core': return Math.round(progress * 4);
+    case 'initializing tesseract': return 4 + Math.round(progress * 2);
+    case 'loading language traineddata': return 6 + Math.round(progress * 3);
+    case 'initializing api': return 9 + Math.round(progress);
+    case 'recognizing text': return 10 + Math.round(progress * 90);
+    default: return null;
+  }
+}
+
 export function normalizeOcrText(value) {
   return String(value || '')
     .normalize('NFKD')

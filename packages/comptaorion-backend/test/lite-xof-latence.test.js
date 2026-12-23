@@ -4,10 +4,11 @@ import { readFileSync } from 'node:fs';
 import { normalizeCurrency, normalizeCurrencyText } from '../src/utils/currency.js';
 import { createTenantMiddleware } from '../src/utils/rlsPolicies.js';
 
-test('Lite normalise les anciennes devises FCFA/CFA en XOF', () => {
+test('Lite est en XOF partout, anciennes devises normalisées sans conversion', () => {
   assert.equal(normalizeCurrency('FCFA'), 'XOF');
   assert.equal(normalizeCurrency(' cfa '), 'XOF');
-  assert.equal(normalizeCurrency('EUR'), 'EUR');
+  assert.equal(normalizeCurrency('EUR'), 'XOF');
+  assert.equal(normalizeCurrency('USD'), 'XOF');
   assert.equal(normalizeCurrency(''), 'XOF');
   assert.equal(normalizeCurrencyText('Services 2 500 FCFA/mois'), 'Services 2 500 XOF/mois');
 });

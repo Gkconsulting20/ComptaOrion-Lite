@@ -7,7 +7,7 @@ const day = value => {
 };
 const round = n => Math.round(n * 100) / 100;
 const amount = n => n !== null && n !== undefined && n !== '' && Number.isFinite(Number(n)) && Number(n) >= 0;
-export const SCORE_FORMULA = '50 × taux de règlement + 30 × part des factures réglées à échéance + 20 × (1 − min(retard moyen, 60) / 60). Seules les factures échues non annulées/non brouillon avec échéance et historique de paiement cohérent sont évaluées. Une facture encore impayée n’est pas ponctuelle; son retard court jusqu’à la date du calcul.';
+export const SCORE_FORMULA = '50 × taux de règlement + 30 × part des factures réglées à échéance + 20 × (1 − min(retard moyen, 60) / 60). Seules les factures échues et non annulées, avec échéance et historique de paiement cohérent sont évaluées. Une facture encore impayée n’est pas ponctuelle; son retard court jusqu’à la date du calcul.';
 
 export function computePaymentScore(invoices, payments, now = new Date()) {
   const asOf = now.toISOString().slice(0, 10);

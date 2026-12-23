@@ -15,7 +15,9 @@ import './lite.css';
 setAuthTokenGetter(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('token')));
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const normalizeCurrency = (currency) => ['FCFA', 'CFA'].includes(String(currency || '').trim().toUpperCase()) ? 'XOF' : (currency || 'XOF');
+// Lite est en XOF partout (Cap) : toute ancienne étiquette EUR/USD/FCFA
+// encore en préférence locale est affichée XOF, sans conversion de montant.
+const normalizeCurrency = () => 'XOF';
 const money = (v, currency = 'XOF') => `${Math.round(Number(v) || 0).toLocaleString('fr-FR')} ${normalizeCurrency(currency)}`;
 const unwrap = (r) => r?.data?.data || r?.data || r || [];
 const dateOf = (x) => String(x || '').slice(0, 10);
@@ -915,7 +917,7 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
         <label>{t('Pays', 'Country')}<input value={entForm.pays} onChange={e => setEntForm({ ...entForm, pays: e.target.value })} /></label>
         <label>{t('Téléphone', 'Phone')}<input value={entForm.telephone} onChange={e => setEntForm({ ...entForm, telephone: e.target.value })} /></label>
         <label>{t('Courriel', 'Email')}<input type="email" value={entForm.email} onChange={e => setEntForm({ ...entForm, email: e.target.value })} /></label>
-        <label>{t('Devise', 'Currency')}<select value={entForm.devise} onChange={e => setEntForm({ ...entForm, devise: e.target.value })}><option>XOF</option><option>EUR</option><option>USD</option></select></label>
+        <label>{t('Devise', 'Currency')}<select value={entForm.devise} onChange={e => setEntForm({ ...entForm, devise: e.target.value })}><option>XOF</option></select></label>
         <label>{t('Taux de TVA', 'VAT rate')}<select value={tvaMode} onChange={e => setTvaMode(e.target.value)}><option value="0">0 %</option><option value="18">18 %</option><option value="personnalise">{t('Personnalisé', 'Custom')}</option></select></label>
         {tvaMode === 'personnalise' && <label>{t('Taux personnalisé (%)', 'Custom rate (%)')}<input type="number" min="0" max="100" step="0.01" required value={tvaPerso} onChange={e => setTvaPerso(e.target.value)} /></label>}
         <label>{t('Système comptable', 'Accounting system')}<select value={entForm.systemeComptable} onChange={e => setEntForm({ ...entForm, systemeComptable: e.target.value })}><option value="SYSCOHADA">SYSCOHADA</option><option value="IFRS">IFRS</option><option value="PCG">PCG</option></select></label>
@@ -958,11 +960,9 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
       <label>{t('Devise affichée', 'Displayed currency')}
         <select value={settings.currency} onChange={e => saveSettings({ ...settings, currency: e.target.value })}>
           <option>XOF</option>
-          <option>EUR</option>
-          <option>USD</option>
         </select>
       </label>
-      <p className="install-help">{t('Cette devise est une étiquette d’affichage uniquement : aucune conversion monétaire n’est effectuée.', 'This currency is display-only: no currency conversion is performed.')}</p>
+      <p className="install-help">{t('Lite fonctionne en XOF partout : aucune autre devise n’est proposée et aucune conversion monétaire n’est effectuée.', 'Lite works in XOF everywhere: no other currency is offered and no currency conversion is performed.')}</p>
     </section>
     <section className="settings-card">
       <h2 className="subheading">{t('Utilisateurs', 'Users')}</h2>
@@ -1004,7 +1004,7 @@ function Settings({ settings, saveSettings, t, logout, installPrompt, user }) {
       )}
     </section>
     <section className="settings-links">
-      <a href="/">← {t('Retourner à ComptaOrion ERP', 'Back to full ComptaOrion ERP')}</a>
+      <a href="/">← {t('Retour à l’accueil', 'Back to home')}</a>
       <button className="danger-link" onClick={logout}>{t('Se déconnecter', 'Log out')}</button>
     </section>
   </>;

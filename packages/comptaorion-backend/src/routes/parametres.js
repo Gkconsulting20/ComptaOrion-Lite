@@ -15,36 +15,7 @@ const router = express.Router();
 
 // Liste des devises supportées avec symboles
 const DEVISES = [
-  // Afrique
   { code: 'XOF', nom: 'Franc CFA (BCEAO)', symbole: 'XOF', pays: ['Bénin', 'Burkina Faso', 'Côte d\'Ivoire', 'Mali', 'Niger', 'Sénégal', 'Togo', 'Guinée-Bissau'] },
-  { code: 'XAF', nom: 'Franc CFA (BEAC)', symbole: 'XOF', pays: ['Cameroun', 'Centrafrique', 'Congo', 'Gabon', 'Guinée équatoriale', 'Tchad'] },
-  { code: 'MAD', nom: 'Dirham marocain', symbole: 'DH', pays: ['Maroc'] },
-  { code: 'TND', nom: 'Dinar tunisien', symbole: 'DT', pays: ['Tunisie'] },
-  { code: 'DZD', nom: 'Dinar algérien', symbole: 'DA', pays: ['Algérie'] },
-  { code: 'EGP', nom: 'Livre égyptienne', symbole: 'E£', pays: ['Égypte'] },
-  { code: 'ZAR', nom: 'Rand sud-africain', symbole: 'R', pays: ['Afrique du Sud'] },
-  { code: 'NGN', nom: 'Naira nigérian', symbole: '₦', pays: ['Nigeria'] },
-  { code: 'GHS', nom: 'Cedi ghanéen', symbole: 'GH₵', pays: ['Ghana'] },
-  { code: 'KES', nom: 'Shilling kenyan', symbole: 'KSh', pays: ['Kenya'] },
-  
-  // Europe
-  { code: 'EUR', nom: 'Euro', symbole: '€', pays: ['France', 'Allemagne', 'Belgique', 'Espagne', 'Italie', 'etc.'] },
-  { code: 'GBP', nom: 'Livre sterling', symbole: '£', pays: ['Royaume-Uni'] },
-  { code: 'CHF', nom: 'Franc suisse', symbole: 'CHF', pays: ['Suisse'] },
-  
-  // Amérique
-  { code: 'USD', nom: 'Dollar américain', symbole: '$', pays: ['États-Unis'] },
-  { code: 'CAD', nom: 'Dollar canadien', symbole: 'CA$', pays: ['Canada'] },
-  { code: 'BRL', nom: 'Real brésilien', symbole: 'R$', pays: ['Brésil'] },
-  
-  // Asie
-  { code: 'CNY', nom: 'Yuan chinois', symbole: '¥', pays: ['Chine'] },
-  { code: 'JPY', nom: 'Yen japonais', symbole: '¥', pays: ['Japon'] },
-  { code: 'INR', nom: 'Roupie indienne', symbole: '₹', pays: ['Inde'] },
-  
-  // Autres
-  { code: 'AUD', nom: 'Dollar australien', symbole: 'A$', pays: ['Australie'] },
-  { code: 'NZD', nom: 'Dollar néo-zélandais', symbole: 'NZ$', pays: ['Nouvelle-Zélande'] },
 ];
 
 // Systèmes comptables supportés
