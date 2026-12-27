@@ -176,7 +176,7 @@ export async function generateNumeroEcriture(entrepriseId, journalCode, executor
   // Année = celle de LA DATE DE L'ÉCRITURE (démo 2025, 3 déc. 2026) :
   // compter sur l'année courante donnait le même numéro
   // (XX-2026-00001) à toutes les écritures d'un exercice antérieur.
-  const year = dateEcriture ? new Date(dateEcriture).getFullYear() : new Date().getFullYear();
+  const year = dateEcriture ? Number(String(dateEcriture instanceof Date ? dateEcriture.toISOString() : dateEcriture).slice(0, 4)) : new Date().getFullYear();
   
   const count = await executor.select({ count: sql`COUNT(*)` })
     .from(ecritures)

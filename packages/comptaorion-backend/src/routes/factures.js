@@ -8,14 +8,17 @@ import { enregistrerEncaissementTresorerie, assertTreasuryBehavior } from '../se
 import { calculateEarlyPaymentDiscount } from '../services/liteAccountingRules.js';
 import { claimIdempotentOperation } from '../middleware/idempotency.js';
 import { tauxTvaEntreprise, calculerTva } from '../utils/tva.js';
+import { isValidIsoDate, resolveOperationDate, resolveUpdatedDate, todayIso } from '../utils/operationDate.js';
 
 const router = express.Router();
 
 /**
  * Génère le prochain numéro de facture
  */
-async function genererNumeroFacture(entrepriseId) {
-  const annee = new Date().getFullYear();
+async function genererNumeroFacture(entrepriseId, dateFacture) {
+  // Le numéro suit l'année de la date de facture choisie (reprise d'un
+  // exercice passé), pas l'année du jour de saisie.
+  const annee = Number(String(dateFacture || todayIso()).slice(0, 4));
   // Tri par NUMÉRO (et non par createdAt) : plusieurs factures créées
   // dans la même transaction partagent le même createdAt — l'ordre
   // serait alors arbitraire et le numéro suivant pouvait déjà exister
@@ -97,7 +100,7 @@ router.get('/', async (req, res) => {
 // partiels reçus sur d'anciennes factures.
 router.get('/lite-day', async (req, res) => {
   const date = String(req.query.date || new Date().toISOString().slice(0, 10));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!isValidIsoDate(date)) {
     return res.status(400).json({ success: false, message: 'Date invalide' });
   }
 
@@ -167,6 +170,14 @@ router.post('/lite-sale', async (req, res) => {
     if (normalized.some((i) => !i.description || !Number.isFinite(i.quantite) || i.quantite <= 0 || !Number.isFinite(i.prixUnitaire) || i.prixUnitaire < 0 || !Number.isFinite(i.remise) || i.remise < 0 || i.remise > 100)) {
       return res.status(400).json({ success: false, message: 'Article, quantité et prix doivent être valides' });
     }
+    // Dates choisies par l'utilisateur (défaut : jour de saisie),
+    // validées et conservées telles quelles partout (facture,
+    // paiement, écritures, trésorerie).
+    const dateFactureChoisie = resolveOperationDate(dateFacture, 'La date de la facture');
+    const dateEcheanceChoisie = resolveOperationDate(dateEcheance, "La date d'échéance", { nullable: true });
+    const datePaiementChoisie = paiement?.montant > 0 || paiement?.datePaiement
+      ? resolveOperationDate(paiement?.datePaiement, 'La date du paiement')
+      : null;
 
     const result = await db.transaction(async (tx) => {
       const idempotency = await claimIdempotentOperation({
@@ -223,9 +234,12 @@ router.post('/lite-sale', async (req, res) => {
       const totalHT = normalized.reduce((sum, i) => sum + i.quantite * i.prixUnitaire * (1 - i.remise / 100), 0);
       const totalTVA = totalHT * (Number(company?.tauxTva ?? 18) / 100);
       const totalTTC = totalHT + totalTVA;
-      const [last] = await tx.select({ numeroFacture: factures.numeroFacture }).from(factures).where(eq(factures.entrepriseId, req.entrepriseId)).orderBy(desc(factures.numeroFacture)).limit(1);
+      const anneeFacture = dateFactureChoisie.slice(0, 4);
+      const [last] = await tx.select({ numeroFacture: factures.numeroFacture }).from(factures)
+        .where(and(eq(factures.entrepriseId, req.entrepriseId), sql`${factures.numeroFacture} LIKE ${`FACT-${anneeFacture}-${req.entrepriseId}-%`}`))
+        .orderBy(desc(factures.numeroFacture)).limit(1);
       const match = last?.numeroFacture?.match(/FACT-(\d{4})-(?:\d+-)?(\d+)$/);
-      const numeroFacture = `FACT-${new Date().getFullYear()}-${req.entrepriseId}-${String(match ? Number(match[2]) + 1 : 1).padStart(4, '0')}`;
+      const numeroFacture = `FACT-${anneeFacture}-${req.entrepriseId}-${String(match ? Number(match[2]) + 1 : 1).padStart(4, '0')}`;
       const requestedPayment = Number(paiement?.montant || 0);
       if (!Number.isFinite(requestedPayment) || requestedPayment < 0 || requestedPayment > totalTTC + 0.01) {
         throw Object.assign(new Error('Le paiement initial est invalide'), { status: 400 });
@@ -246,7 +260,7 @@ router.post('/lite-sale', async (req, res) => {
       const status = requestedPayment >= totalTTC - 0.01 ? 'payee' : 'envoyee';
       const [invoice] = await tx.insert(factures).values({
         entrepriseId: req.entrepriseId, numeroFacture, clientId: effectiveClientId, statut: status,
-        dateFacture: dateFacture || new Date().toISOString().slice(0, 10), dateEcheance: dateEcheance || null,
+        dateFacture: dateFactureChoisie, dateEcheance: dateEcheanceChoisie,
         totalHT: totalHT.toFixed(2), totalTVA: totalTVA.toFixed(2), totalTTC: totalTTC.toFixed(2),
         montantPaye: requestedPayment.toFixed(2), soldeRestant: Math.max(0, totalTTC - requestedPayment).toFixed(2),
         notes: notes || null, userId: req.user.id,
@@ -255,12 +269,12 @@ router.post('/lite-sale', async (req, res) => {
       await tx.insert(factureItems).values(itemRows);
       let payment = null;
       if (requestedPayment > 0) {
-        [payment] = await tx.insert(paiements).values({ entrepriseId: req.entrepriseId, factureId: invoice.id, clientId: effectiveClientId, montant: requestedPayment.toFixed(2), modePaiement: paiement?.modePaiement || 'especes', reference: paiement?.reference || null, datePaiement: paiement?.datePaiement || new Date().toISOString().slice(0, 10), notes: paiement?.notes || null, userId: req.user.id }).returning();
+        [payment] = await tx.insert(paiements).values({ entrepriseId: req.entrepriseId, factureId: invoice.id, clientId: effectiveClientId, montant: requestedPayment.toFixed(2), modePaiement: paiement?.modePaiement || 'especes', reference: paiement?.reference || null, datePaiement: datePaiementChoisie, notes: paiement?.notes || null, userId: req.user.id }).returning();
       }
       await createEcritureFactureVente({
         entrepriseId: req.entrepriseId,
         numeroFacture,
-        dateFacture: dateFacture || new Date().toISOString().slice(0, 10),
+        dateFacture: dateFactureChoisie,
         clientNom: client.nom || 'Client',
         clientCompteId: client.compteComptableId,
         totalHT,
@@ -407,6 +421,8 @@ router.post('/', async (req, res) => {
         message: 'Client et au moins un article sont obligatoires',
       });
     }
+    const dateFactureChoisie = resolveOperationDate(dateFacture, 'La date de la facture');
+    const dateEcheanceChoisie = resolveOperationDate(dateEcheance, "La date d'échéance", { nullable: true });
     const [ownedClient] = await db.select({ id: clients.id }).from(clients)
       .where(and(eq(clients.id, parseInt(clientId)), eq(clients.entrepriseId, req.entrepriseId))).limit(1);
     if (!ownedClient) return res.status(400).json({ success: false, message: 'Client non trouvé ou non autorisé' });
@@ -453,7 +469,7 @@ router.post('/', async (req, res) => {
     const totalTTC = totalHT + totalTVA;
 
     // Générer le numéro de facture
-    const numeroFacture = await genererNumeroFacture(req.entrepriseId);
+    const numeroFacture = await genererNumeroFacture(req.entrepriseId, dateFactureChoisie);
 
     // Créer la facture — transactionnelle (bug A) : en-tête + lignes +
     // écriture comptable dans la même transaction. Si l'insertion des
@@ -466,8 +482,8 @@ router.post('/', async (req, res) => {
           numeroFacture,
           clientId: parseInt(clientId),
           statut: 'envoyee',
-          dateFacture: dateFacture || new Date().toISOString().split('T')[0],
-          dateEcheance: dateEcheance || null,
+          dateFacture: dateFactureChoisie,
+          dateEcheance: dateEcheanceChoisie,
           totalHT: totalHT.toFixed(2),
           totalTVA: totalTVA.toFixed(2),
           totalTTC: totalTTC.toFixed(2),
@@ -508,7 +524,7 @@ router.post('/', async (req, res) => {
         await createEcritureFactureVente({
           entrepriseId: req.entrepriseId,
           numeroFacture,
-          dateFacture: dateFacture || new Date().toISOString().split('T')[0],
+          dateFacture: dateFactureChoisie,
           clientNom: clientInfo.nom || 'Client',
           clientCompteId: clientInfo.compteComptableId,
           totalHT,
@@ -528,9 +544,9 @@ router.post('/', async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur POST /api/factures:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de la création de la facture',
+      message: error.status ? error.message : 'Erreur lors de la création de la facture',
       error: error.message,
     });
   }
@@ -575,6 +591,7 @@ router.post('/:id/paiement', async (req, res) => {
     if (modePaiement === 'cheque' && !String(numeroCheque || '').trim()) {
       return res.status(400).json({ success: false, message: 'Le numéro du chèque est obligatoire' });
     }
+    const jour = resolveOperationDate(datePaiement, 'La date du paiement');
 
     const result = await db.transaction(async (tx) => {
       const factureId = Number(id);
@@ -592,7 +609,6 @@ router.post('/:id/paiement', async (req, res) => {
         throw Object.assign(new Error(`Le montant du paiement ne peut pas dépasser le solde restant (${soldeRestant} XOF)`), { status: 400 });
       }
 
-      const jour = datePaiement || new Date().toISOString().slice(0, 10);
       const [clientInfo] = await tx.select().from(clients).where(and(
         eq(clients.id, factureData.clientId),
         eq(clients.entrepriseId, req.entrepriseId),
@@ -714,10 +730,9 @@ router.post('/:id/paiement', async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur POST /api/factures/:id/paiement:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de l\'enregistrement du paiement',
-      ...(error.status ? { status: error.status } : {}),
+      message: error.status ? error.message : 'Erreur lors de l\'enregistrement du paiement',
       error: error.message,
     });
   }
@@ -760,8 +775,8 @@ router.put('/:id', async (req, res) => {
     };
 
     if (statut !== undefined) updateData.statut = statut;
-    if (dateFacture !== undefined) updateData.dateFacture = dateFacture;
-    if (dateEcheance !== undefined) updateData.dateEcheance = dateEcheance;
+    if (dateFacture !== undefined) updateData.dateFacture = resolveUpdatedDate(dateFacture, 'La date de la facture');
+    if (dateEcheance !== undefined) updateData.dateEcheance = resolveUpdatedDate(dateEcheance, "La date d'échéance", { nullable: true });
     if (notes !== undefined) updateData.notes = notes;
 
     // Si les items sont fournis, recalculer les totaux
@@ -843,9 +858,9 @@ router.put('/:id', async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur PUT /api/factures/:id:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de la mise à jour de la facture',
+      message: error.status ? error.message : 'Erreur lors de la mise à jour de la facture',
       error: error.message,
     });
   }

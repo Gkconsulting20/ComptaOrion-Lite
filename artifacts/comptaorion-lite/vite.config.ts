@@ -42,7 +42,7 @@ const CACHE = 'comptaorion-lite-shell-${Date.now()}';
 const SHELL = ${JSON.stringify(['/','/lite','/manifest.webmanifest','/logo-comptaorion.png',...assets])};
 self.addEventListener('install', event => {
   self.skipWaiting();
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL.map(url => new Request(url, {cache:'reload'})))));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(
@@ -53,12 +53,13 @@ self.addEventListener('fetch', event => {
   const requestUrl = new URL(event.request.url);
   if (event.request.method !== 'GET' || requestUrl.pathname.startsWith('/api')) return;
   if (requestUrl.origin !== self.location.origin) return;
-  // Navigations : network-first — une nouvelle version déployée doit être
+  // HTML/CSS/JS/manifest : network-first — une nouvelle version déployée doit être
   // vue immédiatement. Un shell gardé en cache-first faisait survivre
   // l'ancienne interface (avant le regroupement du 3 déc.) après déploiement.
-  if (event.request.mode === 'navigate') {
+  const networkFirst = event.request.mode === 'navigate' || /\\.(?:html|css|js|mjs|webmanifest)$/.test(requestUrl.pathname) || requestUrl.pathname === '/manifest.webmanifest';
+  if (networkFirst) {
     event.respondWith(
-      fetch(event.request).then(response => {
+      fetch(event.request, {cache:'no-cache'}).then(response => {
         if (response.ok) {
           const copy = response.clone();
           caches.open(CACHE).then(cache => cache.put(event.request, copy));
@@ -68,7 +69,7 @@ self.addEventListener('fetch', event => {
     );
     return;
   }
-  // Statics (assets hashés, noms immuables) : cache-first.
+  // Images/polices/OCR versionnés : cache-first.
   event.respondWith(caches.match(event.request).then(cached => cached || fetch(event.request).then(response => {
     if (!response.ok) return response;
     const copy = response.clone();

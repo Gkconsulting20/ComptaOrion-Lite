@@ -87,11 +87,11 @@ test('les routes de clôture sont montées : elles ne retournent plus 404', asyn
     // Sans année, la route répond 400 (elle est atteinte) — pas 404.
     const preview = await request('GET', '/cloture-exercice/preview');
     assert.equal(preview.status, 400);
-    assert.equal((await preview.json()).error, 'Année requise');
+    assert.equal((await preview.json()).error, 'Année invalide (format AAAA)');
 
     const execution = await request('POST', '/cloture-exercice', {});
     assert.equal(execution.status, 400);
-    assert.equal((await execution.json()).error, 'Année requise');
+    assert.equal((await execution.json()).error, 'Année invalide (format AAAA)');
   });
 });
 

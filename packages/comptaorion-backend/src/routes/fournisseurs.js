@@ -4,6 +4,7 @@ import { fournisseurs, facturesAchat, paiementsFournisseurs } from '../schema.js
 import { eq, and, sql, desc, gte, lte } from 'drizzle-orm';
 import { logAudit, extractAuditInfo } from '../utils/auditLogger.js';
 import emailService from '../services/emailService.js';
+import { resolveDateRange } from '../utils/operationDate.js';
 
 const router = express.Router();
 
@@ -430,6 +431,7 @@ router.post('/etat-compte', async (req, res) => {
         message: 'fournisseurId, dateDebut et dateFin sont requis'
       });
     }
+    resolveDateRange(dateDebut, dateFin);
 
     const fournisseur = await db
       .select()
@@ -492,9 +494,9 @@ router.post('/etat-compte', async (req, res) => {
 
   } catch (error) {
     console.error('Erreur POST /api/fournisseurs/etat-compte:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de la génération de l\'état de compte',
+      message: error.status ? error.message : 'Erreur lors de la génération de l\'état de compte',
       error: error.message
     });
   }
@@ -514,6 +516,7 @@ router.post('/etat-compte/email', async (req, res) => {
         message: 'fournisseurId, dateDebut et dateFin sont requis'
       });
     }
+    resolveDateRange(dateDebut, dateFin);
 
     const fournisseur = await db
       .select()
@@ -676,9 +679,9 @@ router.post('/etat-compte/email', async (req, res) => {
 
   } catch (error) {
     console.error('Erreur POST /api/fournisseurs/etat-compte/email:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de l\'envoi de l\'état de compte',
+      message: error.status ? error.message : 'Erreur lors de l\'envoi de l\'état de compte',
       error: error.message
     });
   }

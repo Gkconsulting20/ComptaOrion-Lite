@@ -15,17 +15,22 @@ import { eq, and, sql, desc } from 'drizzle-orm';
 import { createEcritureFactureAchat, createEcriturePaiementFournisseur } from '../services/comptabiliteService.js';
 import { enregistrerDecaissementTresorerie, assertTreasuryBehavior } from '../services/tresorerieService.js';
 import { tauxTvaEntreprise, calculerTva } from '../utils/tva.js';
+import { isValidIsoDate, resolveOperationDate, todayIso } from '../utils/operationDate.js';
 
 const router = express.Router();
 
 // Génération automatique du numéro de facture achat
-async function genererNumeroFactureAchat(entrepriseId) {
-  const annee = new Date().getFullYear();
+async function genererNumeroFactureAchat(entrepriseId, dateFacture) {
+  // Numéro sur l'année de la date de facture choisie, séquence par année.
+  const annee = Number(String(dateFacture || todayIso()).slice(0, 4));
   const [lastFacture] = await db
     .select()
     .from(facturesAchat)
-    .where(eq(facturesAchat.entrepriseId, entrepriseId))
-    .orderBy(desc(facturesAchat.id))
+    .where(and(
+      eq(facturesAchat.entrepriseId, entrepriseId),
+      sql`${facturesAchat.numeroFacture} LIKE ${`FACT-ACH-${annee}-%`}`,
+    ))
+    .orderBy(desc(facturesAchat.numeroFacture))
     .limit(1);
 
   let numero = 1;
@@ -187,6 +192,8 @@ router.post('/factures', async (req, res) => {
       });
     }
 
+    const dateFactureChoisie = resolveOperationDate(dateFacture, 'La date de la facture fournisseur');
+    const dateEcheanceChoisie = resolveOperationDate(dateEcheance, "La date d'échéance", { nullable: true });
     // Vérifier que le fournisseur existe
     const [fournisseur] = await db
       .select()
@@ -207,7 +214,7 @@ router.post('/factures', async (req, res) => {
     }
 
     // Générer numéro de facture
-    const numeroFacture = await genererNumeroFactureAchat(req.entrepriseId);
+    const numeroFacture = await genererNumeroFactureAchat(req.entrepriseId, dateFactureChoisie);
 
     // Calculer les totaux
     let totalHT = 0;
@@ -241,8 +248,8 @@ router.post('/factures', async (req, res) => {
           fournisseurId: parseInt(fournisseurId),
           commandeId: commandeId ? parseInt(commandeId) : null,
           statut: 'validee',
-          dateFacture: dateFacture || new Date().toISOString().split('T')[0],
-          dateEcheance: dateEcheance || null,
+          dateFacture: dateFactureChoisie,
+          dateEcheance: dateEcheanceChoisie,
           totalHT: totalHT.toFixed(2),
           totalTVA: totalTVA.toFixed(2),
           totalTTC: totalTTC.toFixed(2),
@@ -300,9 +307,9 @@ router.post('/factures', async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur lors de la création de la facture:', error);
-    return res.status(500).json({
+    return res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de la création de la facture',
+      message: error.status ? error.message : 'Erreur lors de la création de la facture',
       error: error.message
     });
   }
@@ -455,6 +462,7 @@ router.post('/factures/:id/paiement', async (req, res) => {
     }
 
     const montantPaiement = parseFloat(montant);
+    const datePaiementChoisie = resolveOperationDate(datePaiement, 'La date du paiement fournisseur');
 
     // Récupérer la facture
     const [factureData] = await db
@@ -536,7 +544,7 @@ router.post('/factures/:id/paiement', async (req, res) => {
         montant: montantPaiement.toFixed(2),
         modePaiement: modePaiement || null,
         reference: reference || null,
-        datePaiement: datePaiement || new Date().toISOString().split('T')[0],
+        datePaiement: datePaiementChoisie,
         notes: notes || null,
         userId: req.user.id,
       })
@@ -604,7 +612,7 @@ router.post('/factures/:id/paiement', async (req, res) => {
       mouvementTresorerie = await enregistrerDecaissementTresorerie({
         entrepriseId: req.entrepriseId,
         montant: montantPaiement,
-        dateTransaction: datePaiement || new Date().toISOString().split('T')[0],
+        dateTransaction: datePaiementChoisie,
         reference: referencePaiement,
         numeroPiece: `PAI-F-${paiement.id}`,
         modePaiement: modePaiement || null,
@@ -632,7 +640,7 @@ router.post('/factures/:id/paiement', async (req, res) => {
       await createEcriturePaiementFournisseur({
         entrepriseId: req.entrepriseId,
         reference: referencePaiement,
-        datePaiement: datePaiement || new Date().toISOString().split('T')[0],
+        datePaiement: datePaiementChoisie,
         fournisseurNom: fournisseurInfo.raisonSociale || fournisseurInfo.nom || 'Fournisseur',
         fournisseurCompteId: fournisseurInfo.compteComptableId,
         montant: montantPaiement,
@@ -661,9 +669,9 @@ router.post('/factures/:id/paiement', async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur lors de l\'enregistrement du paiement:', error);
-    return res.status(500).json({
+    return res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de l\'enregistrement du paiement',
+      message: error.status ? error.message : 'Erreur lors de l\'enregistrement du paiement',
       error: error.message
     });
   }
@@ -791,6 +799,8 @@ router.post('/factures-avec-rapprochement', async (req, res) => {
     if (!receptionsIds || receptionsIds.length === 0) {
       return res.status(400).json({ success: false, message: 'Au moins une réception à rapprocher est obligatoire' });
     }
+    const dateFactureChoisie = resolveOperationDate(dateFacture, 'La date de la facture fournisseur');
+    const dateEcheanceChoisie = resolveOperationDate(dateEcheance, "La date d'échéance", { nullable: true });
 
     // Vérifier que le fournisseur existe
     const fournisseurResult = await db.execute(sql`
@@ -817,7 +827,7 @@ router.post('/factures-avec-rapprochement', async (req, res) => {
     }
 
     // Générer numéro de facture
-    const numeroFacture = await genererNumeroFactureAchat(req.entrepriseId);
+    const numeroFacture = await genererNumeroFactureAchat(req.entrepriseId, dateFactureChoisie);
 
     // Calculer totaux articles
     let totalArticlesHT = 0;
@@ -847,7 +857,7 @@ router.post('/factures-avec-rapprochement', async (req, res) => {
     // Créer la facture
     const factureResult = await db.execute(sql`
       INSERT INTO factures_achat (entreprise_id, numero_facture, numero_facture_fournisseur, fournisseur_id, statut, date_facture, date_echeance, total_ht, total_tva, total_ttc, montant_paye, solde_restant, notes, user_id)
-      VALUES (${req.entrepriseId}, ${numeroFacture}, ${numeroFactureFournisseur || null}, ${parseInt(fournisseurId)}, 'validee', ${dateFacture || new Date().toISOString().split('T')[0]}, ${dateEcheance || null}, ${totalHT.toFixed(2)}, ${totalTVA.toFixed(2)}, ${totalTTC.toFixed(2)}, '0', ${totalTTC.toFixed(2)}, ${notes || null}, ${req.user?.id || null})
+      VALUES (${req.entrepriseId}, ${numeroFacture}, ${numeroFactureFournisseur || null}, ${parseInt(fournisseurId)}, 'validee', ${dateFactureChoisie}, ${dateEcheanceChoisie}, ${totalHT.toFixed(2)}, ${totalTVA.toFixed(2)}, ${totalTTC.toFixed(2)}, '0', ${totalTTC.toFixed(2)}, ${notes || null}, ${req.user?.id || null})
       RETURNING *
     `);
     const newFacture = factureResult.rows[0];
@@ -938,7 +948,7 @@ router.post('/factures-avec-rapprochement', async (req, res) => {
       await createEcritureFactureAchat({
         entrepriseId: req.entrepriseId,
         numeroFacture: numeroFacture,
-        dateFacture: dateFacture || new Date().toISOString().split('T')[0],
+        dateFacture: dateFactureChoisie,
         fournisseurNom: fournisseur.raison_sociale || fournisseur.nom,
         fournisseurCompteId: fournisseur.compte_comptable_id,
         totalHT,
@@ -963,7 +973,7 @@ router.post('/factures-avec-rapprochement', async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur création facture avec rapprochement:', error);
-    res.status(500).json({ success: false, message: error.message });
+    res.status(error.status || 500).json({ success: false, message: error.message });
   }
 });
 
@@ -971,7 +981,7 @@ router.post('/factures-avec-rapprochement', async (req, res) => {
 function sanitizeDate(dateStr) {
   if (!dateStr) return null;
   const cleaned = dateStr.split('?')[0].trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return null;
+  if (!isValidIsoDate(cleaned)) return null;
   return cleaned;
 }
 

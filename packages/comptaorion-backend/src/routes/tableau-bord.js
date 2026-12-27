@@ -13,6 +13,7 @@
 // leurs enveloppes, pour que le frontend mappe les données à l'identique.
 // Les routes d'origine restent montées (les autres pages les utilisent).
 import express from 'express';
+import { isValidIsoDate } from '../utils/operationDate.js';
 import { db } from '../db.js';
 import {
   clients, produits, depenses, factures, paiements, entreprises,
@@ -80,7 +81,7 @@ async function chargerJour(entrepriseId, date) {
 // GET /api/tableau-bord?limit=100&date=YYYY-MM-DD
 router.get('/', async (req, res) => {
   const date = String(req.query.date || new Date().toISOString().slice(0, 10));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!isValidIsoDate(date)) {
     return res.status(400).json({ success: false, message: 'Date invalide' });
   }
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 100));

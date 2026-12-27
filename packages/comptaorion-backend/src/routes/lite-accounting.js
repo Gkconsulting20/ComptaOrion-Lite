@@ -21,6 +21,7 @@ import {
 } from '../services/liteAccountingRules.js';
 import { buildThirdPartyLedger } from '../services/accountLedger.js';
 import { accountCode, loadAccountingSettings } from '../services/accountingSettings.js';
+import { isValidIsoDate, resolveOperationDate } from '../utils/operationDate.js';
 
 const router = express.Router();
 const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
@@ -38,9 +39,8 @@ const optionalSelect = async (query) => {
     return [];
   }
 };
-const validDate = (value) => typeof value === 'string'
-  && /^\d{4}-\d{2}-\d{2}$/.test(value)
-  && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`));
+// Date réelle du calendrier (2026-02-31 refusée, pas décalée).
+const validDate = isValidIsoDate;
 
 function fail(message, status = 400) {
   return Object.assign(new Error(message), { status });
@@ -55,7 +55,7 @@ async function requiredAccount(entrepriseId, number, tx) {
 async function createAdjustmentNote({ req, type, sourceId, body }) {
   // Note de débit client uniquement (Lite services uniquement) : la
   // branche « crédit fournisseur » est retirée avec les achats.
-  const dateNote = body?.dateNote || new Date().toISOString().slice(0, 10);
+  const dateNote = resolveOperationDate(body?.dateNote, 'La date de la note de débit');
   const totalHT = round2(Number(body?.totalHT));
   const totalTVA = round2(Number(body?.totalTVA || 0));
   const compteAjustementId = Number(body?.compteAjustementId);
@@ -255,7 +255,7 @@ router.post('/cheques-clients/:id/depot', async (req, res) => {
   try {
     const paymentId = Number(req.params.id);
     const bankId = Number(req.body?.compteBancaireId);
-    const dateDepot = req.body?.dateDepot || new Date().toISOString().slice(0, 10);
+    const dateDepot = resolveOperationDate(req.body?.dateDepot, 'La date de dépôt du chèque');
     if (!Number.isInteger(paymentId) || paymentId < 1 || !Number.isInteger(bankId) || bankId < 1 || !validDate(dateDepot)) {
       return res.status(400).json({ success: false, message: 'Chèque, compte bancaire et date de dépôt valides requis' });
     }
@@ -270,6 +270,9 @@ router.post('/cheques-clients/:id/depot', async (req, res) => {
           eq(paiements.statutCheque, 'a_deposer'),
         )).limit(1);
       if (!payment) throw fail('Chèque introuvable ou déjà déposé', 409);
+      if (dateDepot < String(payment.datePaiement || '').slice(0, 10)) {
+        throw fail('La date de dépôt ne peut pas précéder la réception du chèque');
+      }
       const [bank] = await tx.select().from(comptesBancaires).where(and(
         eq(comptesBancaires.id, bankId),
         eq(comptesBancaires.entrepriseId, req.entrepriseId),

@@ -13,6 +13,7 @@ import {
   signedLedgerAmount,
   suggestStatementMatches,
 } from '../services/bankReconciliation.js';
+import { resolveOperationDate } from '../utils/operationDate.js';
 
 const router = Router();
 const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
@@ -344,6 +345,10 @@ router.post('/', async (req, res) => {
       const [created] = await tx.insert(rapprochementsBancaires).values({
         entrepriseId: req.entrepriseId,
         compteBancaireId: accountId,
+        // Pas encore validé : aucune date de rapprochement tant que la
+        // période n'est pas validée (elle sera choisie à la validation,
+        // défaut jour de validation).
+        dateRapprochement: null,
         dateDebut,
         dateFin,
         soldeReleve: statementBalance.toFixed(2),
@@ -522,9 +527,13 @@ router.put('/:id/lines/:lineId', async (req, res) => {
 router.post('/:id/validate', async (req, res) => {
   try {
     const reconciliationId = parsePositiveId(req.params.id, 'Rapprochement');
+    const dateRapprochement = resolveOperationDate(req.body?.dateRapprochement, 'La date de validation du rapprochement');
     const result = await db.transaction(async (tx) => {
       const reconciliation = await findReconciliation(tx, req.entrepriseId, reconciliationId);
       if (reconciliation.statut === 'valide') return { reconciliation, alreadyValidated: true };
+      if (dateRapprochement < String(reconciliation.dateFin).slice(0, 10)) {
+        throw fail('La date de validation ne peut pas précéder la fin de la période rapprochée.');
+      }
       const account = await getAccount(tx, req.entrepriseId, reconciliation.compteBancaireId);
       const lines = await tx.select().from(lignesRapprochementBancaire).where(and(
         eq(lignesRapprochementBancaire.entrepriseId, req.entrepriseId),
@@ -553,7 +562,7 @@ router.post('/:id/validate', async (req, res) => {
         statut: 'valide',
         soldeComptable: balances.bookBalance.toFixed(2),
         ecart: balances.difference.toFixed(2),
-        dateRapprochement: new Date().toISOString().slice(0, 10),
+        dateRapprochement,
         updatedAt: new Date(),
       }).where(and(
         eq(rapprochementsBancaires.id, reconciliationId),

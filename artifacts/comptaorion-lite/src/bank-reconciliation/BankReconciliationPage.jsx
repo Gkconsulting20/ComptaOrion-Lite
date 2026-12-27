@@ -67,6 +67,7 @@ export default function BankReconciliationPage({ t = (fr) => fr, settings = {}, 
   const [detailBusy, setDetailBusy] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [accountForm, setAccountForm] = useState({ nomCompte: '', banque: '', numeroCompte: '' });
+  const [validationDate, setValidationDate] = useState(today);
 
   const loadAccounts = useCallback(async () => {
     setAccountsLoading(true);
@@ -269,7 +270,7 @@ export default function BankReconciliationPage({ t = (fr) => fr, settings = {}, 
     setDetailBusy(true);
     setDetailError('');
     try {
-      await api.post(`/bank-reconciliations/${reconciliation.id}/validate`, {});
+      await api.post(`/bank-reconciliations/${reconciliation.id}/validate`, { dateRapprochement: validationDate });
       const response = await api.get(`/bank-reconciliations/${reconciliation.id}`);
       setDetail(responseData(response));
       await loadHistory();
@@ -539,6 +540,7 @@ export default function BankReconciliationPage({ t = (fr) => fr, settings = {}, 
             <span className={`br-status ${String(detail.reconciliation?.statut || '').toLowerCase()}`}>{statusLabel(detail.reconciliation?.statut, t)}</span>
             <div className="br-review-actions">
             {!['valide', 'validee', 'validated', 'validé', 'validée'].includes(String(detail.reconciliation?.statut || '').toLowerCase()) && <button type="button" className="br-button" disabled={!online || detailBusy} onClick={discardDraft} data-testid="button-delete-reconciliation">{t('Supprimer le rapprochement en revue', 'Delete in-review reconciliation')}</button>}
+            {!['valide', 'validee', 'validated', 'validé', 'validée'].includes(String(detail.reconciliation?.statut || '').toLowerCase()) && <label className="br-field"><span>{t('Date de validation', 'Validation date')}</span><input type="date" required value={validationDate} onChange={(event) => setValidationDate(event.target.value)} data-testid="input-reconciliation-validation-date" /></label>}
             <button type="button" className="br-button br-button-primary" disabled={!online || detailBusy || ['valide', 'validee', 'validated', 'validé', 'validée'].includes(String(detail.reconciliation?.statut || '').toLowerCase())}
               onClick={validateSaved} data-testid="button-validate-reconciliation">{detailBusy ? t('Mise à jour…', 'Updating…') : t('Valider la période', 'Validate period')}</button>
             </div>

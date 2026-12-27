@@ -7,6 +7,7 @@ import {
 import { eq, and, desc, gt, gte, lte, or, sum, sql, inArray } from 'drizzle-orm';
 import { findLatestActiveOpening } from '../services/bilanApresCloture.js';
 import { accountCode, accountResultType, loadAccountingSettings } from '../services/accountingSettings.js';
+import { resolveOperationDate, resolveUpdatedDate } from '../utils/operationDate.js';
 
 const router = express.Router();
 
@@ -1501,6 +1502,9 @@ router.post('/ecritures', async (req, res) => {
     if (!journalId) {
       return res.status(400).json({ error: 'journalId est obligatoire' });
     }
+    // Date choisie (défaut : jour de saisie), conservée telle quelle :
+    // grand livre, balance et états financiers la lisent.
+    const dateEcritureChoisie = resolveOperationDate(dateEcriture, "La date de l'écriture");
 
     // Valider que le journal appartient à l'entreprise
     const journal = await db.query.journaux.findFirst({
@@ -1511,6 +1515,20 @@ router.post('/ecritures', async (req, res) => {
     });
     if (!journal) {
       return res.status(400).json({ error: 'Journal non trouvé ou n\'appartient pas à l\'entreprise' });
+    }
+
+    // Cloisonnement : chaque compte des lignes doit appartenir à
+    // l'entreprise de la session.
+    if (lignes && lignes.length > 0) {
+      const compteIds = [...new Set(lignes.map((l) => parseInt(l.compteComptableId)))];
+      if (compteIds.some((id) => !Number.isInteger(id) || id <= 0)) {
+        return res.status(400).json({ error: 'Compte comptable invalide dans une ligne' });
+      }
+      const comptesEntreprise = await db.select({ id: comptesComptables.id }).from(comptesComptables)
+        .where(and(eq(comptesComptables.entrepriseId, entrepriseId), inArray(comptesComptables.id, compteIds)));
+      if (comptesEntreprise.length !== compteIds.length) {
+        return res.status(400).json({ error: "Un compte des lignes n'appartient pas à votre entreprise" });
+      }
     }
 
     // Valider l'équilibre des lignes si fournies
@@ -1543,10 +1561,13 @@ router.post('/ecritures', async (req, res) => {
     const [ecriture] = await db.insert(ecritures).values({
       entrepriseId,
       journalId: parseInt(journalId),
-      dateEcriture: new Date(dateEcriture),
+      dateEcriture: dateEcritureChoisie,
       numeroPiece: reference || null,
       libelle: description || null,
-      valide: false,
+      // Comptabilisée immédiatement (règle Cap : pas de brouillon) :
+      // l'écriture équilibrée entre au grand livre et aux états dès
+      // l'enregistrement, à la date choisie.
+      valide: true,
     }).returning();
 
     // Si des lignes sont fournies, les créer
@@ -1581,7 +1602,7 @@ router.post('/ecritures', async (req, res) => {
 
     res.status(201).json(ecriture);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 });
 
@@ -1696,9 +1717,11 @@ router.post('/ecritures/:id/valider', async (req, res) => {
       });
     }
 
-    // Générer le numéro d'écriture
-    const year = new Date().getFullYear();
-    const month = String(new Date().getMonth() + 1).padStart(2, '0');
+    // Générer le numéro d'écriture, sur l'année/mois de la date
+    // d'écriture choisie (pas du jour de validation).
+    const dateEcritureIso = String(ecriture.dateEcriture).slice(0, 10);
+    const year = Number(dateEcritureIso.slice(0, 4));
+    const month = dateEcritureIso.slice(5, 7);
     const journal = await db.query.journaux.findFirst({
       where: eq(journaux.id, ecriture.journalId)
     });
@@ -1913,15 +1936,20 @@ router.put('/ecritures/:id', async (req, res) => {
 
     // Mêmes noms de colonnes que POST /ecritures : `reference` →
     // `numeroPiece`, `description` → `libelle` (voir ci-dessus).
+    // Cloisonnement : l'écriture doit appartenir à l'entreprise.
     const updated = await db.update(ecritures).set({
-      dateEcriture: dateEcriture ? new Date(dateEcriture) : undefined,
+      dateEcriture: resolveUpdatedDate(dateEcriture, "La date de l'écriture"),
       numeroPiece: reference,
       libelle: description
-    }).where(eq(ecritures.id, parseInt(id))).returning();
+    }).where(and(
+      eq(ecritures.id, parseInt(id)),
+      eq(ecritures.entrepriseId, req.entrepriseId),
+    )).returning();
 
+    if (!updated[0]) return res.status(404).json({ error: 'Écriture non trouvée' });
     res.json(updated[0]);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 });
 
@@ -1930,11 +1958,17 @@ router.delete('/ecritures/:id', async (req, res) => {
     const { id } = req.params;
     const { userId, ipAddress } = req.body;
 
-    // Supprimer les lignes d'abord
-    await db.delete(lignesEcritures).where(eq(lignesEcritures.ecritureId, parseInt(id)));
+    // Supprimer les lignes d'abord (cloisonnées par entreprise)
+    await db.delete(lignesEcritures).where(and(
+      eq(lignesEcritures.ecritureId, parseInt(id)),
+      eq(lignesEcritures.entrepriseId, req.entrepriseId),
+    ));
 
     // Puis l'écriture
-    await db.delete(ecritures).where(eq(ecritures.id, parseInt(id)));
+    await db.delete(ecritures).where(and(
+      eq(ecritures.id, parseInt(id)),
+      eq(ecritures.entrepriseId, req.entrepriseId),
+    ));
 
     res.json({ message: 'Écriture supprimée' });
   } catch (error) {

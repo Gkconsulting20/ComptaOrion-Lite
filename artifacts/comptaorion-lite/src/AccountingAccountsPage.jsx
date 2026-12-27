@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import api from './api.js';
 import PaymentAnalysis from './PaymentAnalysis.jsx';
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const money = (value, currency) => `${Math.round(Number(value) || 0).toLocaleString('fr-FR')} ${currency}`;
 
-function quoteDiscount(invoice, party) {
+function quoteDiscount(invoice, party, paymentDate = today()) {
   const rate = Number(party?.escomptePourcentage || 0);
   const days = Number(party?.escompteDelaiJours || 0);
   const balance = Number(invoice?.soldeRestant || 0);
@@ -13,7 +13,7 @@ function quoteDiscount(invoice, party) {
   if (!rate || !days || balance <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)) return null;
   const start = new Date(`${invoiceDate}T00:00:00.000Z`);
   const cutoff = new Date(start.getTime() + days * 86400000);
-  const now = new Date(`${today()}T00:00:00.000Z`);
+  const now = new Date(`${paymentDate || today()}T00:00:00.000Z`);
   if (now < start || now > cutoff) return null;
   const discount = Math.round((balance * rate / 100 + Number.EPSILON) * 100) / 100;
   if (discount <= 0 || discount >= balance) return null;
@@ -58,6 +58,8 @@ export default function AccountingAccountsPage({ clients = [], invoices = [], se
   const [payChequeNumber, setPayChequeNumber] = useState('');
   const [payChequeBank, setPayChequeBank] = useState('');
   const [payMessage, setPayMessage] = useState('');
+  const [payDate, setPayDate] = useState(today());
+  const [depositDates, setDepositDates] = useState({});
   const [analysis, setAnalysis] = useState(null);
 
   const loadSupport = async () => {
@@ -113,12 +115,12 @@ export default function AccountingAccountsPage({ clients = [], invoices = [], se
   };
 
   const openPay = (invoice) => {
-    setPayInvoice(invoice); setPayAmount(''); setPayMode('mobile_money');
+    setPayInvoice(invoice); setPayAmount(''); setPayMode('mobile_money'); setPayDate(today());
     setPayChequeNumber(''); setPayChequeBank(''); setPayMessage('');
   };
 
   const payClient = payInvoice ? (clients.find((c) => Number(c.id) === Number(payInvoice.clientId)) || payInvoice.client || null) : null;
-  const payQuote = payInvoice ? quoteDiscount(payInvoice, payClient) : null;
+  const payQuote = payInvoice ? quoteDiscount(payInvoice, payClient, payDate) : null;
 
   const submitPayment = async (event) => {
     event.preventDefault();
@@ -129,7 +131,7 @@ export default function AccountingAccountsPage({ clients = [], invoices = [], se
       const result = await api.post(`/factures/${payInvoice.id}/paiement`, {
         montant: Number(payAmount),
         modePaiement: payMode,
-        datePaiement: today(),
+        datePaiement: payDate,
         ...(payMode === 'cheque' ? { numeroCheque: payChequeNumber, banqueCheque: payChequeBank } : {}),
       });
       setPayAmount(''); setPayChequeNumber(''); setPayChequeBank('');
@@ -228,7 +230,7 @@ export default function AccountingAccountsPage({ clients = [], invoices = [], se
     }
     setBusy(true);
     try {
-      await api.post(`/cheques-clients/${paymentId}/depot`, { compteBancaireId, dateDepot: today() });
+      await api.post(`/cheques-clients/${paymentId}/depot`, { compteBancaireId, dateDepot: depositDates[paymentId] || today() });
       setReturnMessage(t('Dépôt enregistré en banque; le compte client n’a pas été modifié une seconde fois.', 'Deposit posted to the bank; the customer account was not credited twice.'));
       await loadSupport();
     } catch (error) {
@@ -354,6 +356,7 @@ export default function AccountingAccountsPage({ clients = [], invoices = [], se
           <option value="">{t('Choisir la banque', 'Choose bank')}</option>
           {banks.map((bank) => <option key={bank.id} value={bank.id}>{bank.nomCompte}{bank.banque ? ` · ${bank.banque}` : ''}</option>)}
         </select>
+        <input type="date" aria-label={t('Date du dépôt', 'Deposit date')} value={depositDates[paiement.id] || today()} onChange={(event) => setDepositDates((current) => ({ ...current, [paiement.id]: event.target.value }))} data-testid={`input-deposit-date-${paiement.id}`} />
         <button className="outline" disabled={busy} onClick={() => depositCheck(paiement.id)}>{t('Enregistrer le dépôt', 'Record deposit')}</button>
       </div>) : <p className="muted">{t('Aucun chèque reçu en attente de dépôt.', 'No received checks awaiting deposit.')}</p>}
     </section>}
@@ -370,6 +373,7 @@ export default function AccountingAccountsPage({ clients = [], invoices = [], se
           {t(`Escompte ${payQuote.rate}% si le solde entier est payé avant le ${payQuote.cutoff} :`, `Discount ${payQuote.rate}% if the full balance is paid by ${payQuote.cutoff}:`)} {money(payQuote.discount, currency)} · {t('paiement net', 'net payment')} {money(payQuote.net, currency)}.
           <button type="button" className="outline" style={{ marginLeft: 8 }} onClick={() => setPayAmount(payQuote.net.toFixed(2))}>{t('Utiliser ce montant', 'Use this amount')}</button>
         </p>}
+        <label>{t('Date du paiement', 'Payment date')}<input type="date" required value={payDate} onChange={(event) => setPayDate(event.target.value)} data-testid="input-payment-date" /></label>
         <label>{t('Mode de paiement', 'Payment method')}<select value={payMode} onChange={(event) => setPayMode(event.target.value)}>
           <option value="especes">{t('Espèces', 'Cash')}</option>
           <option value="virement">{t('Virement', 'Bank transfer')}</option>

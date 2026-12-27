@@ -5,6 +5,7 @@ import { eq, and, gte, lte, desc, asc } from 'drizzle-orm';
 import { createEcritureDepense, createEcritureDepenseLite, createEcritureChargeNoteFraisLite } from '../services/comptabiliteService.js';
 import { enregistrerDecaissementTresorerie, getOrCreateCaisseAccount, assertTreasuryBehavior } from '../services/tresorerieService.js';
 import { claimIdempotentOperation } from '../middleware/idempotency.js';
+import { resolveOperationDate, resolveUpdatedDate } from '../utils/operationDate.js';
 
 const router = express.Router();
 
@@ -53,6 +54,9 @@ function employePayload(body = {}) {
     const value = body[field];
     if (value === undefined) continue;
     payload[field] = value === '' ? null : value;
+  }
+  if (payload.dateEmbauche !== undefined) {
+    payload.dateEmbauche = resolveUpdatedDate(payload.dateEmbauche, "La date d'embauche", { nullable: true });
   }
   if (payload.nom !== undefined && payload.nom !== null) payload.nom = String(payload.nom).trim();
   if (payload.prenom !== undefined && payload.prenom !== null) payload.prenom = String(payload.prenom).trim();
@@ -232,8 +236,10 @@ export async function createExpense(req, res) {
   try {
     const { categorieId, montant, dateDepense, description, justificatifUrl, récurrente, fréquenceRécurrence, ipAddress } = req.body;
     const numericAmount = Number(montant);
-    const parsedDate = dateDepense ? new Date(dateDepense) : new Date();
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || Number.isNaN(parsedDate.getTime()) || !String(description || '').trim()) {
+    // Date choisie (défaut : jour de saisie), conservée telle quelle :
+    // dépense, écriture et mouvement de trésorerie portent la même date.
+    const dateDepenseChoisie = resolveOperationDate(dateDepense, 'La date de la dépense');
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !String(description || '').trim()) {
       return res.status(400).json({ error: 'Montant, date et description sont obligatoires et doivent être valides' });
     }
     const isLiteExpense = req.isLiteExpense === true;
@@ -300,7 +306,7 @@ export async function createExpense(req, res) {
       employeId: req.user.id,
       categorieId: categorie.id,
       montant: numericAmount,
-      dateDepense: parsedDate.toISOString().slice(0, 10),
+      dateDepense: dateDepenseChoisie,
       description: String(description).trim(),
       justificatifUrl,
       récurrente: récurrente || false,
@@ -521,6 +527,7 @@ router.post('/remboursement', async (req, res) => {
     const { entrepriseId, depenseId, montantRembourse, dateRemboursement, methodePaiement, userId, compteBancaireId } = req.body;
     const entrepriseIdEffectif = req.entrepriseId || parseInt(entrepriseId);
     const montantRembourseNumerique = Number(montantRembourse);
+    const dateRemboursementChoisie = resolveOperationDate(dateRemboursement, 'La date du remboursement');
     if (!Number.isFinite(montantRembourseNumerique) || montantRembourseNumerique <= 0) {
       return res.status(400).json({ error: 'Le montant du remboursement doit être positif.' });
     }
@@ -606,7 +613,7 @@ router.post('/remboursement', async (req, res) => {
       entrepriseId: entrepriseIdEffectif,
       depenseId: parseInt(depenseId),
       montantRembourse: montantRembourseNumerique,
-      dateRemboursement: new Date(dateRemboursement),
+      dateRemboursement: dateRemboursementChoisie,
       methodePaiement,
       statut: 'complété'
     }).returning();
@@ -628,7 +635,7 @@ router.post('/remboursement', async (req, res) => {
       await createEcritureDepense({
         entrepriseId: entrepriseIdEffectif,
         reference: `RMB-${remboursement[0].id}`,
-        dateRemboursement: new Date(dateRemboursement),
+        dateRemboursement: dateRemboursementChoisie,
         employeNom,
         description: depense.description || 'Dépense',
         montant: montantRembourseNumerique,
@@ -654,7 +661,7 @@ router.post('/remboursement', async (req, res) => {
       mouvementTresorerie = await enregistrerDecaissementTresorerie({
         entrepriseId: entrepriseIdEffectif,
         montant: montantRembourseNumerique,
-        dateTransaction: new Date(dateRemboursement).toISOString().slice(0, 10),
+        dateTransaction: dateRemboursementChoisie,
         reference: `RMB-${remboursement[0].id}`,
         numeroPiece: `RMB-${remboursement[0].id}`,
         modePaiement: methodePaiement === 'especes' ? 'especes' : 'virement',
@@ -675,7 +682,7 @@ router.post('/remboursement', async (req, res) => {
 
     res.json({ ...remboursement[0], tresorerie: { mouvement: Boolean(mouvementTresorerie), avertissement: avertissementTresorerie } });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 });
 

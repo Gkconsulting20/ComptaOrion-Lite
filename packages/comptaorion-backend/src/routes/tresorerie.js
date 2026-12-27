@@ -4,6 +4,7 @@ import { transactionsTresorerie, comptesBancaires, factures, facturesAchat, empl
 import { eq, and, like, inArray, or, ne, notInArray, between, sql } from 'drizzle-orm';
 import { createEcritureComptable } from '../services/comptabiliteService.js';
 import { accountCode, loadAccountingSettings } from '../services/accountingSettings.js';
+import { resolveDateRange, resolveOperationDate } from '../utils/operationDate.js';
 
 const router = Router();
 
@@ -395,6 +396,7 @@ router.get('/rapprochements/preview', async (req, res) => {
     if (!compteBancaireId || !dateDebut || !dateFin) {
       return res.status(400).json({ error: 'compteBancaireId, dateDebut et dateFin sont requis' });
     }
+    resolveDateRange(dateDebut, dateFin);
 
     const compte = await db.select().from(comptesBancaires)
       .where(and(
@@ -443,7 +445,7 @@ router.get('/rapprochements/preview', async (req, res) => {
     });
   } catch (err) {
     console.error('Erreur preview rapprochement:', err);
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -481,7 +483,9 @@ router.get('/rapprochements', async (req, res) => {
 // POST créer un nouveau rapprochement bancaire
 router.post('/rapprochements', async (req, res) => {
   try {
-    const { compteBancaireId, dateDebut, dateFin, soldeReleve, notes } = req.body;
+    const { compteBancaireId, dateDebut, dateFin, soldeReleve, notes, dateRapprochement } = req.body;
+    resolveDateRange(dateDebut, dateFin);
+    const dateRapprochementChoisie = resolveOperationDate(dateRapprochement, 'La date du rapprochement', { nullable: true });
 
     // Récupérer le compte bancaire
     const compte = await db.select().from(comptesBancaires)
@@ -527,6 +531,7 @@ router.post('/rapprochements', async (req, res) => {
     const [rapprochement] = await db.insert(rapprochementsBancaires).values({
       entrepriseId: req.entrepriseId,
       compteBancaireId: parseInt(compteBancaireId),
+      dateRapprochement: dateRapprochementChoisie,
       dateDebut,
       dateFin,
       soldeReleve: soldeReleve.toString(),
@@ -544,7 +549,7 @@ router.post('/rapprochements', async (req, res) => {
     });
   } catch (err) {
     console.error('Erreur création rapprochement:', err);
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -615,11 +620,13 @@ router.put('/rapprochements/:id/transactions/:transactionId', async (req, res) =
 router.put('/rapprochements/:id/valider', async (req, res) => {
   try {
     const { id } = req.params;
+    const dateRapprochement = resolveOperationDate(req.body?.dateRapprochement, 'La date de validation du rapprochement');
 
     await db.update(rapprochementsBancaires)
-      .set({ 
+      .set({
         statut: 'valide',
-        updatedAt: new Date() 
+        dateRapprochement,
+        updatedAt: new Date()
       })
       .where(and(
         eq(rapprochementsBancaires.id, parseInt(id)),
@@ -629,7 +636,7 @@ router.put('/rapprochements/:id/valider', async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     console.error('Erreur validation rapprochement:', err);
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -646,9 +653,7 @@ router.post('/solde-ouverture-caisse', async (req, res) => {
     if (!Number.isFinite(montantNumerique) || montantNumerique <= 0) {
       return res.status(400).json({ success: false, message: 'Le montant du solde d’ouverture doit être supérieur à 0.' });
     }
-    const dateOuverture = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
-      ? date
-      : new Date().toISOString().slice(0, 10);
+    const dateOuverture = resolveOperationDate(date, "La date du solde d'ouverture de caisse");
 
     const existant = await db.select({ id: ecritures.id }).from(ecritures)
       .where(and(
@@ -678,7 +683,7 @@ router.post('/solde-ouverture-caisse', async (req, res) => {
     return res.status(201).json({ success: true, message: 'Solde d’ouverture de caisse enregistré.', data: ecriture });
   } catch (err) {
     console.error('Erreur solde d’ouverture de caisse:', err);
-    return res.status(500).json({ success: false, message: 'Impossible d’enregistrer le solde d’ouverture de caisse.' });
+    return res.status(err.status || 500).json({ success: false, message: err.status ? err.message : 'Impossible d’enregistrer le solde d’ouverture de caisse.' });
   }
 });
 

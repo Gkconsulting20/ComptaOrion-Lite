@@ -51,8 +51,8 @@ router.get('/cloture-exercice/preview', async (req, res) => {
     if (!entrepriseId) {
       return res.status(401).json({ error: 'Authentification requise' });
     }
-    if (!annee) {
-      return res.status(400).json({ error: 'Année requise' });
+    if (!/^\d{4}$/.test(String(annee || ''))) {
+      return res.status(400).json({ error: 'Année invalide (format AAAA)' });
     }
 
     const dateDebut = `${annee}-01-01`;
@@ -184,8 +184,8 @@ router.post('/cloture-exercice', async (req, res) => {
     if (!entrepriseId) {
       return res.status(401).json({ error: 'Authentification requise' });
     }
-    if (!annee) {
-      return res.status(400).json({ error: 'Année requise' });
+    if (!/^\d{4}$/.test(String(annee || ''))) {
+      return res.status(400).json({ error: 'Année invalide (format AAAA)' });
     }
 
     const details = await executerClotureExercice({
@@ -224,8 +224,8 @@ router.post('/cloture-exercice/:annee/reouverture', async (req, res) => {
     if (!entrepriseId) {
       return res.status(401).json({ error: 'Authentification requise' });
     }
-    if (!annee) {
-      return res.status(400).json({ error: 'Année requise' });
+    if (!/^\d{4}$/.test(String(annee || ''))) {
+      return res.status(400).json({ error: 'Année invalide (format AAAA)' });
     }
     if (motif.length < 10 || motif.length > 500) {
       return res.status(400).json({ error: 'Indiquez un motif de réouverture de 10 à 500 caractères.' });

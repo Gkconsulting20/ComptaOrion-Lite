@@ -4,6 +4,7 @@ import { clients, factures, paiements, produitPrix, produits } from '../schema.j
 import { eq, and, desc, sql, gte, lte, between, gt, isNull, or } from 'drizzle-orm';
 import { logAudit, extractAuditInfo } from '../utils/auditLogger.js';
 import emailService from '../services/emailService.js';
+import { resolveDateRange, resolveOperationDate, resolveUpdatedDate } from '../utils/operationDate.js';
 
 const router = express.Router();
 
@@ -583,8 +584,8 @@ router.post('/prix-produits', async (req, res) => {
         prixVenteManuel: prixVenteManuel ? parseFloat(prixVenteManuel).toFixed(2) : null,
         categorieClient,
         canalVente,
-        dateEffet: dateEffet || new Date().toISOString().split('T')[0],
-        dateExpiration: dateExpiration || null,
+        dateEffet: resolveOperationDate(dateEffet, "La date d'effet du prix"),
+        dateExpiration: resolveOperationDate(dateExpiration, "La date d'expiration du prix", { nullable: true }),
         devise,
         actif: true
       })
@@ -648,8 +649,8 @@ router.put('/prix-produits/:id', async (req, res) => {
     if (prixVenteManuel !== undefined) updates.prixVenteManuel = prixVenteManuel ? parseFloat(prixVenteManuel).toFixed(2) : null;
     if (categorieClient) updates.categorieClient = categorieClient;
     if (canalVente) updates.canalVente = canalVente;
-    if (dateEffet) updates.dateEffet = dateEffet;
-    if (dateExpiration !== undefined) updates.dateExpiration = dateExpiration || null;
+    if (dateEffet !== undefined) updates.dateEffet = resolveUpdatedDate(dateEffet, "La date d'effet du prix");
+    if (dateExpiration !== undefined) updates.dateExpiration = resolveUpdatedDate(dateExpiration, "La date d'expiration du prix", { nullable: true });
     if (actif !== undefined) updates.actif = actif;
     
     // Recalculer le prix si coût ou marge changent
@@ -1187,6 +1188,7 @@ router.post('/etat-compte', async (req, res) => {
         message: 'clientId, dateDebut et dateFin sont requis'
       });
     }
+    resolveDateRange(dateDebut, dateFin);
 
     const client = await db
       .select()
@@ -1249,9 +1251,9 @@ router.post('/etat-compte', async (req, res) => {
 
   } catch (error) {
     console.error('Erreur POST /api/clients/etat-compte:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de la génération de l\'état de compte',
+      message: error.status ? error.message : 'Erreur lors de la génération de l\'état de compte',
       error: error.message
     });
   }
@@ -1271,6 +1273,7 @@ router.post('/etat-compte/email', async (req, res) => {
         message: 'clientId, dateDebut et dateFin sont requis'
       });
     }
+    resolveDateRange(dateDebut, dateFin);
 
     const client = await db
       .select()
@@ -1433,9 +1436,9 @@ router.post('/etat-compte/email', async (req, res) => {
 
   } catch (error) {
     console.error('Erreur POST /api/clients/etat-compte/email:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de l\'envoi de l\'état de compte',
+      message: error.status ? error.message : 'Erreur lors de l\'envoi de l\'état de compte',
       error: error.message
     });
   }

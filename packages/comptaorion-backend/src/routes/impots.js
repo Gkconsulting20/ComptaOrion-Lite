@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import { createEcriturePaiementImpot } from '../services/comptabiliteService.js';
 import { enregistrerDecaissementTresorerie, assertTreasuryBehavior } from '../services/tresorerieService.js';
 import { accountCode, loadAccountingSettings } from '../services/accountingSettings.js';
+import { resolveOperationDate } from '../utils/operationDate.js';
 
 const router = express.Router();
 
@@ -284,7 +285,9 @@ router.get('/declarations', async (req, res) => {
 
 router.post('/declarations/tva', async (req, res) => {
   try {
-    const { periode, notes } = req.body;
+    const { periode, notes, dateDeclaration, dateSoumission } = req.body;
+    const dateDeclarationChoisie = resolveOperationDate(dateDeclaration, 'La date de déclaration');
+    const dateSoumissionChoisie = resolveOperationDate(dateSoumission, 'La date de soumission');
 
     if (!periode) {
       return res.status(400).json({
@@ -339,8 +342,8 @@ router.post('/declarations/tva', async (req, res) => {
         montant: tvaCollectee.toString(),
         statut: 'soumise',
         numeroDeclaration: `TVA-${periode}-${Date.now()}`,
-        dateDeclaration: new Date(),
-        dateSoumission: new Date(),
+        dateDeclaration: dateDeclarationChoisie,
+        dateSoumission: new Date(`${dateSoumissionChoisie}T00:00:00.000Z`),
         reponseAdministration: JSON.stringify({
           success: true,
           message: 'Déclaration simulée acceptée',
@@ -370,9 +373,9 @@ router.post('/declarations/tva', async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur POST /api/impots/declarations/tva:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de la création de la déclaration TVA',
+      message: error.status ? error.message : 'Erreur lors de la création de la déclaration TVA',
       error: error.message
     });
   }
@@ -386,6 +389,7 @@ router.post('/declarations/:id/payer', async (req, res) => {
   try {
     const { id } = req.params;
     const { datePaiement, modePaiement = 'virement', reference, compteBancaireId } = req.body;
+    const datePaiementChoisie = resolveOperationDate(datePaiement, 'La date de paiement de la déclaration');
 
     const [declaration] = await db
       .select()
@@ -455,7 +459,7 @@ router.post('/declarations/:id/payer', async (req, res) => {
       .update(declarationsFiscales)
       .set({
         statut: 'payée',
-        datePaiement: new Date(datePaiement || new Date()),
+        datePaiement: new Date(`${datePaiementChoisie}T00:00:00.000Z`),
         referencePaiement: reference || `PAY-${Date.now()}`
       })
       .where(eq(declarationsFiscales.id, parseInt(id)))
@@ -466,7 +470,7 @@ router.post('/declarations/:id/payer', async (req, res) => {
       await createEcriturePaiementImpot({
         entrepriseId: req.entrepriseId,
         reference: reference || `IMP-${declaration.numeroDeclaration}`,
-        datePaiement: new Date(datePaiement || new Date()),
+        datePaiement: new Date(`${datePaiementChoisie}T00:00:00.000Z`),
         typeImpot: declaration.type,
         montant: parseFloat(declaration.montant),
         periode: declaration.periode,
@@ -487,7 +491,7 @@ router.post('/declarations/:id/payer', async (req, res) => {
       await enregistrerDecaissementTresorerie({
         entrepriseId: req.entrepriseId,
         montant: parseFloat(declaration.montant),
-        dateTransaction: new Date(datePaiement || new Date()).toISOString().slice(0, 10),
+        dateTransaction: datePaiementChoisie,
         reference: updated.referencePaiement,
         numeroPiece: updated.referencePaiement,
         modePaiement,
@@ -508,9 +512,9 @@ router.post('/declarations/:id/payer', async (req, res) => {
     });
   } catch (error) {
     console.error('Erreur POST /api/impots/declarations/:id/payer:', error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
-      message: 'Erreur lors de l\'enregistrement du paiement',
+      message: error.status ? error.message : 'Erreur lors de l\'enregistrement du paiement',
       error: error.message
     });
   }
